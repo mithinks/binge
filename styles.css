@@ -369,3 +369,6 @@ body.is-dragging, body.is-dragging * { user-select: none; -webkit-user-select: n
 .join-cta .h2 { margin: 0; }
 .join-cta p { margin: 0; }
 .auth .back { margin-top: 4px; }
+
+/* ── Discover: load more ── */
+.more { display: flex; justify-content: center; padding: 18px 0 6px; }

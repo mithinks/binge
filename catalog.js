@@ -76,7 +76,23 @@ export function fromTvmaze(t, override = {}) {
     imageLg: t.image?.original || t.image?.medium || "",
     summary: stripHtml(t.summary),
     rating: t.rating?.average || null,
+    weight: t.weight || 0, // TVmaze popularity, 0–100
   };
+}
+
+// The Discover catalog: popular shows prepared by tools/build-catalog.mjs.
+// Rows have no summaries or episode counts; those are fetched when a show is opened.
+export async function loadCatalogFile() {
+  const res = await fetch("catalog.json");
+  if (!res.ok) throw new Error(`catalog.json ${res.status}`);
+  const file = await res.json();
+  return file.shows.map(([id, name, year, endYear, genres, platform, runtime, seasons, status, img, rating, weight]) => ({
+    id: `tvm:${id}`, name, year, endYear: endYear || null, genres, platform, runtime,
+    seasons: Array.from({ length: seasons || 1 }, (_, i) => ({ n: i + 1, episodes: null })),
+    format: status === "finished" && seasons <= 1 ? "limited" : "series",
+    status, image: img ? (img.startsWith("http") ? img : file.imgPrefix + img) : "", imageLg: "",
+    summary: "", rating: rating || null, weight: weight || 0, partial: true,
+  }));
 }
 
 // ── TVmaze requests (it allows ~20 calls / 10 s) ──

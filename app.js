@@ -1,6 +1,6 @@
 import { createStore, mode, scoreOf } from "./store.js";
-import { loadStarters, searchShows, getShow, PLATFORMS, LENGTHS, DECADES } from "./catalog.js";
-import { APP_NAME, MIN_RATINGS } from "./config.js";
+import { loadStarters, loadCatalogFile, searchShows, getShow, PLATFORMS, LENGTHS, DECADES } from "./catalog.js";
+import { APP_NAME, MIN_RATINGS, STARTER_SHOWS } from "./config.js";
 
 // ───────────────────────── state ─────────────────────────
 const S = {
@@ -29,7 +29,9 @@ const S = {
   faceoff: null, // running face-off between same-score shows (see "Face-offs" below)
   starterLoading: true,
   rankTab: "ranked",
-  filters: loadPref("filters", { genre: "", platform: "", length: "", format: "", decade: "", status: "", friends: false, sort: "overall" }),
+  // "filters2": the default sort changed to Popular when the big catalog arrived
+  filters: loadPref("filters2", { genre: "", platform: "", length: "", format: "", decade: "", status: "", friends: false, sort: "popular" }),
+  discoverLimit: 48, // Discover shows this many cards, then loads more as you scroll
 };
 
 const $main = document.getElementById("main");
@@ -128,6 +130,7 @@ function addShows(list) {
     if (!s || !s.id) continue;
     const base = { ...S.baseShows.get(s.id), ...s };
     delete base.edited; // never let corrected info leak into the base copy
+    if (!s.partial) delete base.partial; // full details arrived
     S.baseShows.set(s.id, base);
     S.shows.set(s.id, withEdits(base));
   }
@@ -188,7 +191,11 @@ function refreshStats() {
   clearTimeout(statsTimer);
   statsTimer = setTimeout(async () => {
     try {
-      S.stats = { ...S.stats, ...(await S.store.stats([...S.shows.keys()])) };
+      // Ratings only exist for shows someone logged, which are always saved in full,
+      // so skip the thousands of catalog-only shows.
+      const ids = S.store.mode === "demo" ? [...S.shows.keys()]
+        : [...new Set([...[...S.shows.values()].filter((s) => !s.partial).map((s) => s.id), ...S.logs.map((l) => l.showId), ...(S.search.ids || [])])];
+      S.stats = { ...S.stats, ...(await S.store.stats(ids)) };
       render();
     } catch (e) { console.warn(e); }
   }, 250);
@@ -245,18 +252,35 @@ async function markRecsSeen() {
 async function loadCatalog() {
   if (S.catalogLoading) return;
   S.catalogLoading = true;
+  let catalog = [];
+  try {
+    catalog = await loadCatalogFile();
+    // don't overwrite fuller info we may already have (e.g. a show opened from a link)
+    addShows(catalog.filter((s) => !S.shows.has(s.id)));
+    catalog.forEach((s) => S.catalogIds.add(s.id));
+  } catch (e) { console.warn("catalog.json unavailable, using starter shows", e); }
+  render();
   try {
     const cached = await S.store.cachedShows();
     addShows(cached);
     cached.forEach((s) => S.catalogIds.add(s.id));
   } catch (e) { console.warn(e); }
   render();
-  let n = 0;
-  const starters = await loadStarters((show) => {
-    addShows([show]);
-    S.catalogIds.add(show.id);
-    if (++n % 6 === 0) render();
-  });
+  let starters;
+  if (catalog.length) {
+    // demo friends rate the starter shows from config.js (or the most popular ones)
+    const wanted = new Set(STARTER_SHOWS.map((x) => x.q.toLowerCase()));
+    starters = catalog.filter((x) => wanted.has(x.name.toLowerCase()));
+    if (starters.length < 12) starters = catalog.slice(0, 36);
+    starters = starters.map((x) => S.shows.get(x.id));
+  } else {
+    let n = 0;
+    starters = await loadStarters((show) => {
+      addShows([show]);
+      S.catalogIds.add(show.id);
+      if (++n % 6 === 0) render();
+    });
+  }
   S.starterLoading = false;
   S.starters = starters;
   if (S.store.seedDemo(starters) && S.me) await refreshSocial();
@@ -384,11 +408,24 @@ function allGenres() {
   return [...g].sort();
 }
 
+// latest year a show was on: still-airing shows count as this year
+const recency = (s) => (s.status === "airing" ? new Date().getFullYear() : s.endYear || s.year || 0);
+
 function applyFilters(list) {
   const f = S.filters;
   const len = LENGTHS.find((x) => x.id === f.length);
   const dec = DECADES.find((x) => x.id === f.decade);
   const fids = friendIds();
+  // precomputed once (this runs over thousands of shows)
+  const friendSeen = new Set();
+  const friendScores = new Map();
+  for (const l of S.logs) {
+    if (!fids.has(l.userId)) continue;
+    friendSeen.add(l.showId);
+    const sc = l.score ?? scoreOf(l);
+    if (sc != null) (friendScores.get(l.showId) || friendScores.set(l.showId, []).get(l.showId)).push(sc);
+  }
+  const friendAvg = (id) => (friendScores.has(id) ? avg(friendScores.get(id)) : -1);
   let out = list.filter((s) =>
     (!f.genre || s.genres?.includes(f.genre)) &&
     (!f.platform || (f.platform === "other" ? platformsOf(s).some((x) => !PLATFORMS.includes(x)) : platformsOf(s).includes(f.platform))) &&
@@ -396,15 +433,18 @@ function applyFilters(list) {
     (!f.format || s.format === f.format) &&
     (!dec || dec.test(s.year)) &&
     (!f.status || s.status === f.status) &&
-    (!f.friends || !S.me || S.logs.some((l) => l.showId === s.id && fids.has(l.userId)))
+    (!f.friends || !S.me || friendSeen.has(s.id))
   );
   const sorters = {
+    // most popular first; among equally popular shows, the most recent/still-airing ones
+    popular: (a, b) => (b.weight || 0) - (a.weight || 0) || recency(b) - recency(a) || (b.rating || 0) - (a.rating || 0),
     overall: (a, b) => (globalStats(b.id)?.avg ?? -1) - (globalStats(a.id)?.avg ?? -1) || (b.rating || 0) - (a.rating || 0),
-    friends: (a, b) => (showNumbers(b.id).friendAvg ?? -1) - (showNumbers(a.id).friendAvg ?? -1),
+    friends: (a, b) => friendAvg(b.id) - friendAvg(a.id) || (b.weight || 0) - (a.weight || 0),
     newest: (a, b) => (b.year || 0) - (a.year || 0),
-    az: (a, b) => a.name.localeCompare(b.name),
+    az: (a, b) => a.name.localeCompare(b.name, undefined, { ignorePunctuation: true, sensitivity: "base" }),
   };
-  if (!S.search.ids || f.sort !== "overall") out = out.sort(sorters[f.sort] || sorters.overall);
+  // while searching, keep TVmaze's best-match order unless you picked a different sort
+  if (!S.search.ids || f.sort !== "popular") out = out.sort(sorters[f.sort] || sorters.popular);
   return out;
 }
 
@@ -429,7 +469,7 @@ function viewDiscover() {
     ${searching ? `<button type="button" class="btn small ghost" data-action="clear-search">Clear</button>` : ""}
   </form>
   <div class="filters">
-    ${select("sort", "Sort", [["overall", "⭐ Top rated"], ["friends", "👯 Friends' favorites"], ["newest", "🆕 Newest"], ["az", "🔤 A–Z"]], f.sort)}
+    ${select("sort", "Sort", [["popular", "🔥 Popular"], ["overall", "⭐ Top rated"], ["friends", "👯 Friends' favorites"], ["newest", "🆕 Newest"], ["az", "🔤 A–Z"]], f.sort)}
     ${select("genre", "Genre", [["", "Genre"], ...allGenres().map((g) => [g, g])], f.genre)}
     ${select("platform", "Platform", [["", "Platform"], ...PLATFORMS.map((p) => [p, p]), ["other", "Other"]], f.platform)}
     ${select("length", "Episode length", [["", "Episode length"], ...LENGTHS.map((l) => [l.id, l.label])], f.length)}
@@ -443,9 +483,11 @@ function viewDiscover() {
   ${S.search.loading ? `<p class="muted center">Searching…</p>` : ""}
   ${S.search.error ? `<p class="form-error center">${esc(S.search.error)}</p>` : ""}
   ${searching && !S.search.loading ? `<p class="muted small">${list.length} result${list.length === 1 ? "" : "s"} for “${esc(S.search.term)}”${base.length > list.length ? ` · <b>${base.length - list.length} more hidden by your filters</b> <button class="linkish" data-action="clear-filters">Show all</button>` : ""}</p>` : ""}
-  <div class="grid">${list.map(showCard).join("")}</div>
+  ${!searching && list.length ? `<p class="muted small">${list.length.toLocaleString()} show${list.length === 1 ? "" : "s"}${active ? " match your filters" : ""}</p>` : ""}
+  <div class="grid">${list.slice(0, S.discoverLimit).map(showCard).join("")}</div>
+  ${list.length > S.discoverLimit ? `<div id="moreSentinel" class="more"><button class="btn small ghost" data-action="more">Show more</button></div>` : ""}
   ${!list.length && !S.search.loading ? `<div class="empty small"><p>No shows match. ${active ? "Try clearing some filters," : ""} or search for a show by name.</p></div>` : ""}
-  ${!searching && S.starterLoading ? `<p class="muted center small">Loading shows…</p>` : ""}
+  ${!searching && S.starterLoading && !list.length ? `<p class="muted center small">Loading shows…</p>` : ""}
   </div>`;
 }
 
@@ -1129,6 +1171,18 @@ function route() {
 }
 
 let lastRoute = "";
+let moreObs;
+// Discover: load the next batch of cards when you scroll near the bottom
+function watchMore() {
+  moreObs?.disconnect();
+  const el = document.getElementById("moreSentinel");
+  if (!el || !("IntersectionObserver" in window)) return;
+  moreObs = new IntersectionObserver((entries) => {
+    if (entries.some((x) => x.isIntersecting)) { moreObs.disconnect(); S.discoverLimit += 48; render(); }
+  }, { rootMargin: "800px 0px" });
+  moreObs.observe(el);
+}
+const resetMore = () => { S.discoverLimit = 48; };
 function render() {
   if (!S.store) return;
   if (S.dragging) { S.renderPending = true; return; }
@@ -1156,9 +1210,10 @@ function render() {
     const t = document.createElement("template");
     t.innerHTML = html;
     const fresh = t.content.getElementById("liveResults");
-    if (fresh) { live.innerHTML = fresh.innerHTML; return; }
+    if (fresh) { live.innerHTML = fresh.innerHTML; watchMore(); return; }
   }
   $main.innerHTML = html;
+  watchMore();
   if (keepId) { const el = document.getElementById(keepId); if (el) { el.focus(); try { el.setSelectionRange(...caret); } catch {} } }
   if (key !== lastRoute) { window.scrollTo(0, 0); lastRoute = key; }
   document.querySelectorAll(".tabbar a").forEach((a) => a.classList.toggle("on", a.dataset.tab === r.name || (r.name === "show" && a.dataset.tab === "discover") || (r.name === "u" && a.dataset.tab === "friends")));
@@ -1237,8 +1292,9 @@ document.addEventListener("click", async (e) => {
         await refreshSocial();
         toast("Removed");
         break;
-      case "toggle-friends-filter": S.filters.friends = !S.filters.friends; savePref("filters", S.filters); render(); break;
-      case "clear-filters": Object.assign(S.filters, { genre: "", platform: "", length: "", format: "", decade: "", status: "", friends: false }); savePref("filters", S.filters); render(); break;
+      case "toggle-friends-filter": S.filters.friends = !S.filters.friends; savePref("filters2", S.filters); resetMore(); render(); break;
+      case "more": S.discoverLimit += 48; render(); break;
+      case "clear-filters": Object.assign(S.filters, { genre: "", platform: "", length: "", format: "", decade: "", status: "", friends: false }); savePref("filters2", S.filters); resetMore(); render(); break;
       case "clear-search": searchSeq++; S.search = { q: "", term: "", ids: null, loading: false, error: "" }; render(); break;
       case "rank-tab": S.rankTab = el.dataset.tab; render(); break;
       case "settle-ties": settleTies(); break;
@@ -1423,13 +1479,14 @@ document.addEventListener("keydown", (e) => {
 document.addEventListener("change", (e) => {
   if (S.editDraft && ["editStatus", "editFormat"].includes(e.target.id)) readEditForm();
   const f = e.target.dataset.filter;
-  if (f) { S.filters[f] = e.target.value; savePref("filters", S.filters); render(); }
+  if (f) { S.filters[f] = e.target.value; savePref("filters2", S.filters); resetMore(); render(); }
 });
 
 let searchTimer, searchSeq = 0;
 // S.search.q is always exactly what's in the box; S.search.term is what was searched.
 async function runSearch(term) {
   const my = ++searchSeq;
+  resetMore();
   S.search = { ...S.search, term, loading: true, error: "" };
   render();
   try {
