@@ -409,7 +409,8 @@ function allGenres() {
 }
 
 // latest year a show was on: still-airing shows count as this year
-const recency = (s) => (s.status === "airing" ? new Date().getFullYear() : s.endYear || s.year || 0);
+// (shows that aren't out yet go after released ones)
+const recency = (s) => (s.status === "upcoming" ? 0 : s.status === "airing" ? new Date().getFullYear() : s.endYear || s.year || 0);
 
 function applyFilters(list) {
   const f = S.filters;
@@ -517,7 +518,7 @@ function viewShow(id) {
       if (!fresh) return;
       addShows([fresh]);
       render();
-      S.store.saveShow(baseShow(id)).catch(() => {}); // keep the shared copy up to date
+      if (S.me) S.store.saveShow(baseShow(id)).catch(() => {}); // keep the shared copy up to date (signed-in only)
     }).catch(() => {});
   }
   const n = showNumbers(id);
