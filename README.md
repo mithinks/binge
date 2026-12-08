@@ -52,9 +52,22 @@ Host this repo anywhere static. On Vercel: **Add New → Project**, import this 
 It opens full-screen with its own icon. The service worker (`sw.js`) caches the app and show posters so it opens
 instantly. **After you change app files, bump `VERSION` in `sw.js`** so phones pick up the update.
 
+## Refreshing the Discover catalog
+
+Discover lists the shows in `catalog.json`: about 3,700 popular shows from TVmaze, with poster, platform, genres,
+episode length, season count and status. To pick up new shows, rebuild it every month or two (it takes about 40
+minutes because TVmaze allows ~2 requests a second), then commit the new file:
+
+```bash
+node tools/build-catalog.mjs
+```
+
+Raise or lower `MIN_WEIGHT` in `tools/build-catalog.mjs` to include fewer or more shows. Any show can still be found
+with search, and shows people log are added to Discover automatically.
+
 ## Customize
 
-- `STARTER_SHOWS` in `config.js`: the shows on Discover before anyone searches. Add `platform: "Hulu"` to override.
+- `STARTER_SHOWS` in `config.js`: platform overrides (e.g. `{ q: "The Bear", platform: "Hulu" }`), applied when the catalog is built, and the shows demo-mode friends rate.
 - `PLATFORM_MAP` in `catalog.js`: maps original channels (FX, NBC…) to streaming services (Hulu, Peacock…).
   TVmaze knows where a show *first aired*, not every service it streams on, so this mapping is a best guess.
 
