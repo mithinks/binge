@@ -1,6 +1,7 @@
 import { createStore, mode, scoreOf } from "./store.js";
 import { loadStarters, loadCatalogFile, searchShows, getShow, PLATFORMS, LENGTHS, DECADES } from "./catalog.js";
 import { APP_NAME, MIN_RATINGS, STARTER_SHOWS } from "./config.js";
+import { recommend, MIN_RATED } from "./recommend.js";
 
 // ───────────────────────── state ─────────────────────────
 const S = {
@@ -26,6 +27,7 @@ const S = {
   editsOk: true, // false until the tv_show_edits table exists
   editDraft: null, // { showId, platforms, other, seasons, status, format, note } while correcting a show
   refreshed: new Set(), // shows re-fetched from TVmaze this session
+  notForMe: new Set(), // shows dismissed from "We think you'd like…" (saved on this device)
   faceoff: null, // running face-off between same-score shows (see "Face-offs" below)
   starterLoading: true,
   rankTab: "ranked",
@@ -37,6 +39,7 @@ const S = {
 const $main = document.getElementById("main");
 const $toast = document.getElementById("toast");
 
+function loadList(k) { try { return JSON.parse(localStorage.getItem("binge.pref." + k)) || []; } catch { return []; } }
 function loadPref(k, d) { try { return { ...d, ...JSON.parse(localStorage.getItem("binge.pref." + k)) }; } catch { return d; } }
 function savePref(k, v) { try { localStorage.setItem("binge.pref." + k, JSON.stringify(v)); } catch {} }
 
@@ -290,6 +293,7 @@ async function loadCatalog() {
 
 async function afterSignIn() {
   S.people.set(S.me.id, S.me);
+  S.notForMe = new Set(loadList(`notForMe.${S.me.id}`));
   if (S.starters) S.store.seedDemo(S.starters); // demo: pretend friends' opinions + recommendations
   await refreshSocial();
   loadCatalog();
@@ -454,6 +458,78 @@ function select(name, label, options, value) {
     <select data-filter="${name}">${options.map(([v, t]) => `<option value="${esc(v)}" ${v === value ? "selected" : ""}>${esc(t)}</option>`).join("")}</select></label>`;
 }
 
+// ───────────────────────── We think you'd like… ─────────────────────────
+let recCache = { key: "", value: null };
+function getRecs() {
+  const key = [S.myLogs.size, [...S.myLogs.values()].reduce((a, l) => a + (l.updatedAt || 0) + (l.score || 0), 0), S.logs.length,
+    S.shows.size, S.notForMe.size, Object.keys(S.stats).length, S.friends.length].join("|");
+  if (recCache.key === key) return recCache.value;
+  const fids = friendIds();
+  const matches = new Map(S.friends.map((f) => [f.id, tasteMatch(f.id)]));
+  const value = recommend({
+    shows: S.shows.values(),
+    myLogs: S.myLogs,
+    friendLogs: S.logs.filter((l) => fids.has(l.userId)),
+    friendMatch: (id) => (matches.get(id) ? matches.get(id).pct / 100 : null),
+    globalAvg: (id) => globalStats(id)?.avg ?? null,
+    scoreOf,
+    nameOf: (id) => personName(id),
+    hidden: S.notForMe,
+  });
+  recCache = { key, value };
+  return value;
+}
+
+// the row at the top of Discover
+function forYouRail() {
+  if (!S.me) return "";
+  const r = getRecs();
+  if (!r.ready) {
+    const left = MIN_RATED - r.rated;
+    return `<section class="card foryou-start">
+      <div class="grow"><b>Get picks made for you</b>
+      <div class="muted small">Rate ${left} more show${left === 1 ? "" : "s"} and we'll suggest what to watch next.</div></div>
+      <span class="foryou-progress" aria-label="${r.rated} of ${MIN_RATED} rated">${r.rated}/${MIN_RATED}</span>
+    </section>`;
+  }
+  if (!r.picks.length) return "";
+  return `<section class="block foryou">
+    <div class="section-head"><h2 class="h2">We think you'd like…</h2><a class="see-all-link" href="#/foryou">See all ›</a></div>
+    <div class="rail">${r.picks.slice(0, 12).map(({ show, reasons }) => `
+      <a class="rail-item" href="#/show/${encodeURIComponent(show.id)}">${poster(show)}<span class="rail-name">${esc(show.name)}</span><span class="rail-why">${esc(reasons[0])}</span></a>`).join("")}
+    </div>
+  </section>`;
+}
+
+function viewForYou() {
+  const r = getRecs();
+  if (!r.ready) {
+    const left = MIN_RATED - r.rated;
+    return `<a class="back" href="#/discover" data-action="back">‹ Back</a>
+    <div class="empty"><h2>Picks made for you</h2>
+      <p>Rate ${left} more show${left === 1 ? "" : "s"} and we'll recommend what to watch next, based on your ratings and your friends'.</p>
+      <a class="btn primary" href="#/discover">Find shows to rate</a></div>`;
+  }
+  return `<a class="back" href="#/discover" data-action="back">‹ Back</a>
+  <h1 class="h1">We think you'd like…</h1>
+  <p class="muted small foryou-sub">Based on your ${r.rated} rating${r.rated === 1 ? "" : "s"}${S.friends.length ? " and what friends with similar taste loved" : ""}. Rate more to sharpen these.</p>
+  ${r.picks.length ? `<div class="rank-list">${r.picks.slice(0, 40).map(({ show, reasons }) => `
+    <div class="card rec-card">
+      <a class="rec-show" href="#/show/${encodeURIComponent(show.id)}">
+        ${poster(show, "sm")}
+        <div class="grow">
+          <div class="rank-name">${esc(show.name)}</div>
+          <div class="muted small">${esc(showMeta(show))}</div>
+          ${reasons.map((x) => `<div class="why">${esc(x)}</div>`).join("")}
+        </div>
+      </a>
+      <div class="actions">
+        <button class="btn small primary" data-action="rec-want" data-show="${esc(show.id)}">＋ Want to watch</button>
+        <button class="btn small ghost" data-action="not-for-me" data-show="${esc(show.id)}">Not for me</button>
+      </div>
+    </div>`).join("")}</div>` : `<div class="empty small"><p>You've seen everything we'd suggest. Impressive.</p></div>`}`;
+}
+
 function viewDiscover() {
   const f = S.filters;
   const searching = S.search.ids !== null;
@@ -481,6 +557,7 @@ function viewDiscover() {
     ${active ? `<button class="filter chip clear" data-action="clear-filters">✕ Clear ${active}</button>` : ""}
   </div>
   <div id="liveResults">
+  ${!searching && !active && !S.search.loading ? forYouRail() : ""}
   ${S.search.loading ? `<p class="muted center">Searching…</p>` : ""}
   ${S.search.error ? `<p class="form-error center">${esc(S.search.error)}</p>` : ""}
   ${searching && !S.search.loading ? `<p class="muted small">${list.length} result${list.length === 1 ? "" : "s"} for “${esc(S.search.term)}”${base.length > list.length ? ` · <b>${base.length - list.length} more hidden by your filters</b> <button class="linkish" data-action="clear-filters">Show all</button>` : ""}</p>` : ""}
@@ -1198,7 +1275,7 @@ function render() {
   document.body.classList.toggle("on-join", r.name === "join");
   const views = guest
     ? { discover: viewDiscover, show: () => viewShow(r.arg), join: viewAuth }
-    : { feed: viewFeed, discover: viewDiscover, rank: viewRank, friends: viewFriends, me: viewMe, show: () => viewShow(r.arg), u: () => viewUser(r.arg) };
+    : { feed: viewFeed, discover: viewDiscover, foryou: viewForYou, rank: viewRank, friends: viewFriends, me: viewMe, show: () => viewShow(r.arg), u: () => viewUser(r.arg) };
   const key = r.name + "/" + r.arg;
   // keep focus + caret in text inputs across re-renders
   const active = document.activeElement;
@@ -1217,7 +1294,7 @@ function render() {
   watchMore();
   if (keepId) { const el = document.getElementById(keepId); if (el) { el.focus(); try { el.setSelectionRange(...caret); } catch {} } }
   if (key !== lastRoute) { window.scrollTo(0, 0); lastRoute = key; }
-  document.querySelectorAll(".tabbar a").forEach((a) => a.classList.toggle("on", a.dataset.tab === r.name || (r.name === "show" && a.dataset.tab === "discover") || (r.name === "u" && a.dataset.tab === "friends")));
+  document.querySelectorAll(".tabbar a").forEach((a) => a.classList.toggle("on", a.dataset.tab === r.name || ((r.name === "show" || r.name === "foryou") && a.dataset.tab === "discover") || (r.name === "u" && a.dataset.tab === "friends")));
   const $me = document.getElementById("meBtn");
   if (guest) { $me.innerHTML = `<span class="btn small primary">Sign up</span>`; $me.href = "#/join"; $me.dataset.action = "join"; $me.setAttribute("aria-label", "Sign up or sign in"); }
   else { $me.innerHTML = avatar(S.me); $me.href = "#/me"; delete $me.dataset.action; $me.setAttribute("aria-label", "Your profile"); }
@@ -1409,6 +1486,13 @@ document.addEventListener("click", async (e) => {
         await loadRecs();
         render();
         toast(`Sent to ${names.join(", ")} 💌`);
+        break;
+      }
+      case "not-for-me": {
+        S.notForMe.add(el.dataset.show);
+        try { localStorage.setItem(`binge.pref.notForMe.${S.me.id}`, JSON.stringify([...S.notForMe])); } catch {}
+        render();
+        toast("Got it, we won't suggest that one");
         break;
       }
       case "rec-want": {
