@@ -1,0 +1,23 @@
+{
+  "name": "binge-ios",
+  "private": true,
+  "version": "1.0.0",
+  "description": "iPhone app wrapper (Capacitor) for the web app in the folder above",
+  "type": "module",
+  "scripts": {
+    "copy-web": "node scripts/copy-web.mjs",
+    "sync": "npm run copy-web && cap sync ios",
+    "open": "cap open ios",
+    "assets": "capacitor-assets generate --ios --iconBackgroundColor '#14111f' --splashBackgroundColor '#14111f' --splashBackgroundColorDark '#14111f'"
+  },
+  "dependencies": {
+    "@capacitor/core": "^9.2.0",
+    "@capacitor/haptics": "^9.0.0",
+    "@capacitor/ios": "^9.2.0",
+    "@capacitor/share": "^9.0.2"
+  },
+  "devDependencies": {
+    "@capacitor/assets": "^4.0.0",
+    "@capacitor/cli": "^9.2.0"
+  }
+}

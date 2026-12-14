@@ -2,6 +2,7 @@ import { createStore, mode, scoreOf } from "./store.js";
 import { loadStarters, loadCatalogFile, searchShows, getShow, PLATFORMS, LENGTHS, DECADES } from "./catalog.js";
 import { APP_NAME, MIN_RATINGS, STARTER_SHOWS } from "./config.js";
 import { recommend, MIN_RATED } from "./recommend.js";
+import { isNative, appUrl, shareLink, haptic } from "./native.js";
 
 // ───────────────────────── state ─────────────────────────
 const S = {
@@ -1279,7 +1280,7 @@ function viewMe() {
     <label>Avatar emoji<input name="emoji" value="${esc(S.me.emoji)}" maxlength="4" required /></label>
     <button class="btn" type="submit">Save</button>
   </form>
-  ${!standalone ? `<div class="card">
+  ${!standalone && !isNative ? `<div class="card">
     <h2 class="h2">📲 Put ${esc(APP_NAME)} on your home screen</h2>
     ${S.installPrompt ? `<button class="btn primary" data-action="install">Install app</button>` : ios
       ? `<p>In Safari, tap <b>Share</b> <span aria-hidden="true">⬆️</span>, then <b>Add to Home Screen</b>.</p>`
@@ -1386,6 +1387,7 @@ function setDraftStars(key, val) {
   if (!d) return;
   if (key === "overall") d.rating = d.rating === val ? null : val;
   else { const n = key.slice(1); d.seasons = { ...d.seasons }; if (d.seasons[n] === val) delete d.seasons[n]; else d.seasons[n] = val; }
+  haptic();
   render();
 }
 
@@ -1423,6 +1425,7 @@ document.addEventListener("click", async (e) => {
         S.catalogIds.add(id);
         await refreshSocial();
         toast(S.myLogs.get(id)?.score != null ? `Saved: ${show.name} ★ ${fmt(S.myLogs.get(id).score)}` : `Saved ${show.name}`);
+        haptic("success");
         maybeFaceoff(id, before);
         break;
       }
@@ -1443,6 +1446,7 @@ document.addEventListener("click", async (e) => {
         const F = S.faceoff;
         if (!F || F.cur == null) return;
         F.picks++;
+        haptic("medium");
         if (el.dataset.show === F.cur) F.hi = F.mid; else F.lo = F.mid + 1;
         await stepFaceoff();
         break;
@@ -1452,18 +1456,12 @@ document.addEventListener("click", async (e) => {
       case "share-show": {
         const sh = S.shows.get(id);
         const mine = S.myLogs.get(id);
-        const url = `${location.origin}${location.pathname}#/show/${encodeURIComponent(id)}`;
+        const url = appUrl(`#/show/${encodeURIComponent(id)}`);
         const text = mine?.score != null ? `I gave ${sh.name} ★ ${fmt(mine.score)} on ${APP_NAME}. What did you think?` : `Check out ${sh.name} on ${APP_NAME}`;
         // open the share sheet first: phones only allow it straight after a tap
-        let shared = false;
-        if (navigator.share) {
-          try { await navigator.share({ title: sh.name, text, url }); shared = true; }
-          catch (err) { if (err?.name === "AbortError") return; }
-        }
-        if (!shared) {
-          try { await navigator.clipboard.writeText(`${text} ${url}`); toast("Link copied. Paste it anywhere!"); }
-          catch { window.prompt("Copy this link:", url); }
-        }
+        const how = await shareLink({ title: sh.name, text, url });
+        if (how === "cancelled") return;
+        if (how === "copied") toast("Link copied. Paste it anywhere!");
         fullShow(id).then((b) => S.store.saveShow(b)).catch(() => {}); // so the link opens fast for whoever gets it
         break;
       }
@@ -1590,10 +1588,9 @@ document.addEventListener("click", async (e) => {
         location.hash = "#/friends";
         break;
       case "share": {
-        const url = location.href.split("#")[0];
+        const url = appUrl();
         const text = `Rank TV shows with me on ${APP_NAME}! Add me: @${S.me.username}`;
-        if (navigator.share) await navigator.share({ title: APP_NAME, text, url }).catch(() => {});
-        else { await navigator.clipboard?.writeText(`${text} ${url}`); toast("Link copied"); }
+        if ((await shareLink({ title: APP_NAME, text, url })) === "copied") toast("Link copied");
         break;
       }
       case "install": S.installPrompt?.prompt(); S.installPrompt = null; render(); break;

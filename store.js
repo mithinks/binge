@@ -10,7 +10,7 @@
 // `score` is the number used for rankings: the overall rating, or if that's
 // empty, the average of the season ratings.
 
-import { SUPABASE_URL, SUPABASE_KEY } from "./config.js";
+import { SUPABASE_URL, SUPABASE_KEY, PUBLIC_URL } from "./config.js";
 
 export const mode = SUPABASE_URL && SUPABASE_KEY ? "supabase" : "demo";
 
@@ -71,7 +71,7 @@ async function supabaseStore() {
 
     async usernameAvailable(u) { return ok(await sb.rpc("tv_username_available", { uname: u })); },
     async signUp({ email, password, username, name, emoji }) {
-      const res = ok(await sb.auth.signUp({ email, password, options: { data: { username, name, emoji }, emailRedirectTo: location.href.split("#")[0] } }));
+      const res = ok(await sb.auth.signUp({ email, password, options: { data: { username, name, emoji }, emailRedirectTo: PUBLIC_URL || location.href.split("#")[0] } }));
       if (!res.session) return { needsConfirm: true };
       return { me: await loadMe() };
     },

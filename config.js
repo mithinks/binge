@@ -16,6 +16,11 @@ export const APP_NAME = "Binge";
 // by the App Store: an address where people can reach you. Example: "help@yourdomain.com"
 export const SUPPORT_EMAIL = "";
 
+// Your website's address, e.g. "https://showdown.vercel.app". Used for links people
+// share from the iPhone app (inside the app the page's own address isn't shareable).
+// Leave empty on the website itself: it then uses whatever address it's opened at.
+export const PUBLIC_URL = "";
+
 // A show's "Everyone" average only appears once this many people have rated it,
 // so one person's 5 stars doesn't make a show 5 stars overall.
 // (The database enforces 3 as well — see tv_show_stats in supabase.sql.)

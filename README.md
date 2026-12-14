@@ -52,6 +52,11 @@ Host this repo anywhere static. On Vercel: **Add New → Project**, import this 
 It opens full-screen with its own icon. The service worker (`sw.js`) caches the app and show posters so it opens
 instantly. **After you change app files, bump `VERSION` in `sw.js`** so phones pick up the update.
 
+## iPhone app (App Store)
+
+The `native/` folder wraps this web app into an iPhone app with Capacitor. See [`native/README.md`](native/README.md)
+for building it on a Mac and uploading to the App Store. Set `PUBLIC_URL` and `SUPPORT_EMAIL` in `config.js` first.
+
 ## Refreshing the Discover catalog
 
 Discover lists the shows in `catalog.json`: about 3,700 popular shows from TVmaze, with poster, platform, genres,
