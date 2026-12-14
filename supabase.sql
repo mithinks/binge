@@ -77,6 +77,33 @@ create table if not exists public.tv_show_edits (
   created_at timestamptz not null default now()
 );
 create index if not exists tv_show_edits_show_idx on public.tv_show_edits (show_id);
+-- Corrections outlive the account that made them (they're kept, just without a name)
+alter table public.tv_show_edits alter column user_id drop not null;
+alter table public.tv_show_edits drop constraint if exists tv_show_edits_user_id_fkey;
+alter table public.tv_show_edits add constraint tv_show_edits_user_id_fkey
+  foreign key (user_id) references public.tv_profiles (id) on delete set null;
+
+-- People you've blocked
+create table if not exists public.tv_blocks (
+  blocker    uuid not null references public.tv_profiles (id) on delete cascade,
+  blocked    uuid not null references public.tv_profiles (id) on delete cascade,
+  created_at timestamptz not null default now(),
+  primary key (blocker, blocked),
+  check (blocker <> blocked)
+);
+
+-- Reports of people or content, reviewed by the app owner in the Supabase dashboard (Table Editor → tv_reports)
+create table if not exists public.tv_reports (
+  id            uuid primary key default gen_random_uuid(),
+  reporter      uuid references public.tv_profiles (id) on delete set null,
+  reported_user uuid references public.tv_profiles (id) on delete set null,
+  kind          text not null default 'user',
+  target_id     text not null default '',
+  reason        text not null,
+  details       text not null default '',
+  status        text not null default 'open',
+  created_at    timestamptz not null default now()
+);
 
 -- ───── Helpers ─────
 create or replace function public.tv_are_friends(a uuid, b uuid)
@@ -87,6 +114,25 @@ returns boolean language sql stable security definer set search_path = public as
       and ((requester = a and addressee = b) or (requester = b and addressee = a))
   );
 $$;
+
+-- true if either person has blocked the other
+create or replace function public.tv_is_blocked(a uuid, b uuid)
+returns boolean language sql stable security definer set search_path = public as $$
+  select exists (select 1 from tv_blocks where (blocker = a and blocked = b) or (blocker = b and blocked = a));
+$$;
+
+-- Delete your own account and everything tied to it (required by the App Store).
+-- Profile, ratings, friendships, recommendations and blocks go with it (on delete cascade);
+-- you're also removed from friends' "watched with" tags. Show-info corrections stay, unnamed.
+create or replace function public.tv_delete_my_account()
+returns void language plpgsql security definer set search_path = public as $$
+declare uid uuid := auth.uid();
+begin
+  if uid is null then raise exception 'not signed in'; end if;
+  update tv_logs set watched_with = array_remove(watched_with, uid) where uid = any(watched_with);
+  delete from tv_profiles where id = uid;
+  delete from auth.users where id = uid;
+end $$;
 
 create or replace function public.tv_username_available(uname text)
 returns boolean language sql stable security definer set search_path = public as $$
@@ -142,7 +188,7 @@ drop policy if exists "friendships: send request"         on public.tv_friendshi
 drop policy if exists "friendships: addressee can accept" on public.tv_friendships;
 drop policy if exists "friendships: either can remove"    on public.tv_friendships;
 create policy "friendships: involved can read"    on public.tv_friendships for select to authenticated using (auth.uid() in (requester, addressee));
-create policy "friendships: send request"         on public.tv_friendships for insert to authenticated with check (requester = auth.uid() and status = 'pending');
+create policy "friendships: send request"         on public.tv_friendships for insert to authenticated with check (requester = auth.uid() and status = 'pending' and not public.tv_is_blocked(requester, addressee));
 create policy "friendships: addressee can accept" on public.tv_friendships for update to authenticated using (addressee = auth.uid()) with check (addressee = auth.uid());
 create policy "friendships: either can remove"    on public.tv_friendships for delete to authenticated using (auth.uid() in (requester, addressee));
 
@@ -172,7 +218,7 @@ drop policy if exists "recs: sender or recipient can edit" on public.tv_recs;
 drop policy if exists "recs: sender or recipient can delete" on public.tv_recs;
 create policy "recs: sender or recipient can read" on public.tv_recs for select to authenticated using (auth.uid() in (from_user, to_user));
 create policy "recs: send to a friend" on public.tv_recs for insert to authenticated
-  with check (from_user = auth.uid() and public.tv_are_friends(from_user, to_user));
+  with check (from_user = auth.uid() and public.tv_are_friends(from_user, to_user) and not public.tv_is_blocked(from_user, to_user));
 create policy "recs: sender or recipient can edit" on public.tv_recs for update to authenticated
   using (auth.uid() in (from_user, to_user)) with check (auth.uid() in (from_user, to_user));
 create policy "recs: sender or recipient can delete" on public.tv_recs for delete to authenticated using (auth.uid() in (from_user, to_user));
@@ -188,6 +234,23 @@ create policy "show edits: add your own"       on public.tv_show_edits for inser
 create policy "show edits: undo your own"      on public.tv_show_edits for delete to authenticated using (user_id = auth.uid());
 grant select, insert, delete on public.tv_show_edits to authenticated;
 grant select on public.tv_show_edits to anon; -- people browsing without an account see corrected info
+
+-- Blocks: only you see (and change) your own block list
+alter table public.tv_blocks enable row level security;
+drop policy if exists "blocks: own" on public.tv_blocks;
+create policy "blocks: own" on public.tv_blocks for all to authenticated using (blocker = auth.uid()) with check (blocker = auth.uid());
+grant select, insert, delete on public.tv_blocks to authenticated;
+
+-- Reports: anyone signed in can file one; you can only read your own
+alter table public.tv_reports enable row level security;
+drop policy if exists "reports: file"     on public.tv_reports;
+drop policy if exists "reports: read own" on public.tv_reports;
+create policy "reports: file"     on public.tv_reports for insert to authenticated with check (reporter = auth.uid());
+create policy "reports: read own" on public.tv_reports for select to authenticated using (reporter = auth.uid());
+grant select, insert on public.tv_reports to authenticated;
+
+grant execute on function public.tv_delete_my_account() to authenticated;
+grant execute on function public.tv_is_blocked(uuid, uuid) to authenticated;
 
 grant select on public.tv_shows to anon;
 grant select, insert, update, delete on public.tv_profiles, public.tv_friendships, public.tv_shows, public.tv_logs to authenticated;

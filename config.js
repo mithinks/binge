@@ -12,6 +12,10 @@ export const SUPABASE_KEY = "sb_publishable_XNOxRgeh7tQgw5Mjsp2uiA_K8Owq4ev";
 
 export const APP_NAME = "Binge";
 
+// Shown on the Privacy and Support pages (privacy.html, support.html) and required
+// by the App Store: an address where people can reach you. Example: "help@yourdomain.com"
+export const SUPPORT_EMAIL = "";
+
 // A show's "Everyone" average only appears once this many people have rated it,
 // so one person's 5 stars doesn't make a show 5 stars overall.
 // (The database enforces 3 as well — see tv_show_stats in supabase.sql.)

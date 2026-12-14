@@ -161,6 +161,24 @@ async function supabaseStore() {
     },
     async addShowEdit(showId, fields, note) { ok(await sb.from("tv_show_edits").insert({ show_id: showId, user_id: me.id, fields, note })); },
     async undoShowEdit(id) { ok(await sb.from("tv_show_edits").delete().eq("id", id).eq("user_id", me.id)); },
+
+    // Blocking + reporting (App Store requirement for apps with user content)
+    async blocks() { return ok(await sb.from("tv_blocks").select("blocked").eq("blocker", me.id)).map((r) => r.blocked); },
+    async block(userId) {
+      ok(await sb.from("tv_blocks").upsert({ blocker: me.id, blocked: userId }));
+      // blocking also ends the friendship / any pending request
+      ok(await sb.from("tv_friendships").delete().or(`and(requester.eq.${me.id},addressee.eq.${userId}),and(requester.eq.${userId},addressee.eq.${me.id})`));
+    },
+    async unblock(userId) { ok(await sb.from("tv_blocks").delete().eq("blocker", me.id).eq("blocked", userId)); },
+    async report({ userId, kind, targetId, reason, details }) {
+      ok(await sb.from("tv_reports").insert({ reporter: me.id, reported_user: userId || null, kind, target_id: targetId || "", reason, details: details || "" }));
+    },
+    // Permanently deletes the account and everything tied to it
+    async deleteAccount() {
+      ok(await sb.rpc("tv_delete_my_account"));
+      await sb.auth.signOut().catch(() => {});
+      me = null;
+    },
     async stats(showIds) {
       if (!showIds.length) return {};
       const rows = ok(await sb.rpc("tv_show_stats", { ids: showIds }));
@@ -186,6 +204,8 @@ function demoStore() {
   let db = load() || { me: null, profiles: {}, friendships: [], logs: [], shows: {}, seeded: {} };
   db.recs ||= [];
   db.edits ||= [];
+  db.blocks ||= [];
+  db.reports ||= [];
   for (const f of FAKES) db.profiles[f.id] ||= { id: f.id, username: f.username, name: f.name, emoji: f.emoji };
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(db)); } catch {} };
   save();
@@ -225,7 +245,7 @@ function demoStore() {
     async signOut() {
       // Demo: signing out wipes this device's demo data so you can start over.
       localStorage.removeItem(KEY);
-      db = { me: null, profiles: {}, friendships: [], logs: [], shows: {}, seeded: {}, recs: [], edits: [] };
+      db = { me: null, profiles: {}, friendships: [], logs: [], shows: {}, seeded: {}, recs: [], edits: [], blocks: [], reports: [] };
       for (const f of FAKES) db.profiles[f.id] = { id: f.id, username: f.username, name: f.name, emoji: f.emoji };
       save();
     },
@@ -291,6 +311,20 @@ function demoStore() {
     async showEdits() { return db.edits.map(clone); },
     async addShowEdit(showId, fields, note) { db.edits.push({ id: uid(), showId, userId: db.me, fields, note, createdAt: Date.now() }); save(); },
     async undoShowEdit(id) { db.edits = db.edits.filter((e) => !(e.id === id && e.userId === db.me)); save(); },
+    async blocks() { return db.blocks.filter((b) => b.blocker === db.me).map((b) => b.blocked); },
+    async block(userId) {
+      if (!db.blocks.some((b) => b.blocker === db.me && b.blocked === userId)) db.blocks.push({ blocker: db.me, blocked: userId });
+      db.friendships = db.friendships.filter((f) => !((f.requester === db.me && f.addressee === userId) || (f.requester === userId && f.addressee === db.me)));
+      save();
+    },
+    async unblock(userId) { db.blocks = db.blocks.filter((b) => !(b.blocker === db.me && b.blocked === userId)); save(); },
+    async report(r) { db.reports.push({ ...r, reporter: db.me, at: Date.now() }); save(); },
+    async deleteAccount() {
+      // demo: same as resetting
+      localStorage.removeItem(KEY);
+      db = { me: null, profiles: {}, friendships: [], logs: [], shows: {}, seeded: {}, recs: [], edits: [], blocks: [], reports: [] };
+      save();
+    },
     async stats(showIds) {
       const out = {};
       for (const id of showIds) {

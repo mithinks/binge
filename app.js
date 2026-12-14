@@ -28,6 +28,9 @@ const S = {
   editDraft: null, // { showId, platforms, other, seasons, status, format, note } while correcting a show
   refreshed: new Set(), // shows re-fetched from TVmaze this session
   notForMe: new Set(), // shows dismissed from "We think you'd like…" (saved on this device)
+  blocked: new Set(), // people I've blocked
+  report: null, // { userId, kind, targetId, about } while the report form is open
+  confirmDelete: false, // delete-account confirmation open
   faceoff: null, // running face-off between same-score shows (see "Face-offs" below)
   starterLoading: true,
   rankTab: "ranked",
@@ -206,11 +209,13 @@ function refreshStats() {
 
 async function refreshSocial() {
   const st = S.store;
-  const [friends, requests, mine, logs] = await Promise.all([st.friends(), st.requests(), st.myLogs(), st.visibleLogs()]);
-  S.friends = friends;
-  S.requests = requests;
+  const [friends, requests, mine, logs, blocked] = await Promise.all([st.friends(), st.requests(), st.myLogs(), st.visibleLogs(), st.blocks().catch(() => [])]);
+  S.blocked = new Set(blocked);
+  const ok = (id) => !S.blocked.has(id);
+  S.friends = friends.filter((f) => ok(f.id));
+  S.requests = { incoming: requests.incoming.filter((r) => ok(r.profile.id)), outgoing: requests.outgoing.filter((r) => ok(r.profile.id)) };
   S.myLogs = new Map(mine.map((l) => [l.showId, l]));
-  S.logs = logs;
+  S.logs = logs.filter((l) => ok(l.userId));
   for (const p of [S.me, ...friends, ...requests.incoming.map((r) => r.profile), ...requests.outgoing.map((r) => r.profile)]) if (p) S.people.set(p.id, p);
   await Promise.all([loadRecs(), loadEdits()]);
   ensurePeople([...logs.flatMap((l) => [l.userId, ...(l.watchedWith || [])]), ...S.recs.flatMap((r) => [r.from, r.to]), ...S.edits.map((e) => e.userId)]);
@@ -222,7 +227,7 @@ async function refreshSocial() {
 
 async function loadRecs() {
   try {
-    S.recs = await S.store.recs();
+    S.recs = (await S.store.recs()).filter((r) => !S.blocked.has(r.from) && !S.blocked.has(r.to));
     S.recsOk = true;
   } catch (e) {
     // The recommendations table hasn't been added to the database yet: hide the feature.
@@ -331,6 +336,7 @@ function viewAuth() {
         </fieldset>` : ""}
       <p class="form-error" id="authError" role="alert"></p>
       <button class="btn primary big" type="submit">${demo ? "Start logging" : tab === "up" ? "Create account" : "Sign in"}</button>
+      ${demo || tab === "up" ? `<p class="muted small center legal-note">By creating an account you agree to our <a href="privacy.html">Privacy Policy</a>. Need help? <a href="support.html">Support</a></p>` : ""}
     </form>
   </section>`;
 }
@@ -1121,7 +1127,8 @@ function viewRecs() {
       </a>
       ${recs.map((r) => `<div class="rec-line">${avatar(S.people.get(r.from), "xs")}
         <div class="grow"><b>${esc(personName(r.from))}</b> <span class="muted small">· ${ago(r.createdAt)}</span>
-        ${r.message ? `<div class="feed-note">“${esc(r.message)}”</div>` : ""}</div></div>`).join("")}
+        ${r.message ? `<div class="feed-note">“${esc(r.message)}”</div>` : ""}</div>
+        <button class="linkish report-mini" data-action="report-open" data-user="${esc(r.from)}" data-kind="recommendation" data-target="${esc(r.id)}" data-about="this recommendation" aria-label="Report this recommendation">Report</button></div>`).join("")}
       <div class="actions">
         ${!S.myLogs.has(showId) ? `<button class="btn small primary" data-action="rec-want" data-show="${esc(showId)}">＋ Want to watch</button>` : ""}
         <a class="btn small" href="#/show/${encodeURIComponent(showId)}">${S.myLogs.has(showId) ? "Open" : "Rate it"}</a>
@@ -1189,10 +1196,48 @@ function tasteMatch(userId) {
   return { pct: Math.round(100 - (avg(diffs) / 4) * 100), n: diffs.length };
 }
 
+// ───────────────────────── Report / delete overlays ─────────────────────────
+const REPORT_REASONS = ["Spam or fake account", "Harassment or bullying", "Hate speech", "Sexual or violent content", "Spoilers without warning", "Something else"];
+function viewReport() {
+  const R = S.report;
+  if (!R) return "";
+  return `<div class="fo-overlay" role="dialog" aria-modal="true" aria-labelledby="rpTitle">
+    <div class="fo-sheet sheet-form">
+      <h2 class="fo-title" id="rpTitle">Report ${esc(R.about)}</h2>
+      <p class="muted small center">Reports are private. We review them and remove anything that breaks the rules.</p>
+      <fieldset class="reasons"><legend class="sr">Reason</legend>
+        ${REPORT_REASONS.map((x, i) => `<label class="reason"><input type="radio" name="reportReason" value="${esc(x)}" ${i === 0 ? "checked" : ""} /><span>${esc(x)}</span></label>`).join("")}
+      </fieldset>
+      <label class="note-field"><span class="rate-label">More details <span class="muted">(optional)</span></span><textarea id="reportDetails" rows="3" maxlength="1000"></textarea></label>
+      ${R.kind === "user" || R.kind === "recommendation" ? `<label class="reason inline"><input type="checkbox" id="reportBlock" /><span>Also block this person</span></label>` : ""}
+      <button class="btn primary big" data-action="report-send">Send report</button>
+      <button class="btn ghost fo-tough" data-action="report-cancel">Cancel</button>
+    </div>
+  </div>`;
+}
+function viewDeleteConfirm() {
+  if (!S.confirmDelete) return "";
+  return `<div class="fo-overlay" role="dialog" aria-modal="true" aria-labelledby="delTitle">
+    <div class="fo-sheet sheet-form">
+      <h2 class="fo-title" id="delTitle">Delete your account?</h2>
+      <p class="center">This permanently deletes <b>@${esc(S.me.username)}</b>: your profile, ratings, rankings, notes, friends and recommendations. Corrections you made to show info stay, without your name.</p>
+      <label class="note-field"><span class="rate-label">Type DELETE to confirm</span><input id="deleteConfirmInput" autocomplete="off" autocapitalize="characters" /></label>
+      <button class="btn big danger-solid" data-action="delete-confirm" id="deleteConfirmBtn" disabled>Delete my account forever</button>
+      <button class="btn ghost fo-tough" data-action="delete-cancel">Cancel</button>
+    </div>
+  </div>`;
+}
+
 function viewUser(id) {
   if (id === S.me.id) { location.hash = "#/rank"; return ""; }
   const p = S.people.get(id);
   if (!p) { ensurePeople([id]); return `<p class="muted center">Loading…</p>`; }
+  if (S.blocked.has(id)) {
+    return `<a class="back" href="#/friends" data-action="back">‹ Back</a>
+    <div class="empty"><h2>You blocked @${esc(p.username)}</h2>
+      <p>They can't send you friend requests or recommendations, and you won't see their activity.</p>
+      <button class="btn" data-action="unblock" data-user="${esc(id)}">Unblock</button></div>`;
+  }
   const isFriend = friendIds().has(id);
   const logs = S.logs.filter((l) => l.userId === id);
   const m = tasteMatch(id);
@@ -1205,7 +1250,12 @@ function viewUser(id) {
   </header>
   ${isFriend ? rankedList(logs, { linkUser: true }) + `<button class="btn ghost danger" data-action="unfriend" data-user="${esc(id)}">Remove friend</button>` : `
     <div class="empty small"><p>Become friends to see ${esc(p.name)}'s rankings.</p>
-    <button class="btn primary" data-action="add-friend" data-user="${esc(id)}">Add friend</button></div>`}`;
+    <button class="btn primary" data-action="add-friend" data-user="${esc(id)}">Add friend</button></div>`}
+  <div class="safety">
+    <button class="linkish" data-action="report-open" data-user="${esc(id)}" data-kind="user" data-about="@${esc(p.username)}">Report @${esc(p.username)}</button>
+    <span class="muted">·</span>
+    <button class="linkish danger-link" data-action="block" data-user="${esc(id)}">Block</button>
+  </div>`;
 }
 
 function viewMe() {
@@ -1239,6 +1289,19 @@ function viewMe() {
     <p class="muted small">${mode === "demo" ? "🧪 Demo mode: everything is saved on this device only. Signing out erases the demo so you can start over." : "Signed in. Your ratings are visible to your friends."}</p>
     <button class="btn ghost danger" data-action="sign-out">${mode === "demo" ? "Reset demo" : "Sign out"}</button>
   </div>
+  ${S.blocked.size ? `<section class="block"><h2 class="h2">Blocked accounts</h2>
+    ${[...S.blocked].map((uid) => { const bp = S.people.get(uid); return `<div class="card person">${avatar(bp)}<div class="grow"><b>${esc(bp?.name || "Someone")}</b>${bp?.username ? `<div class="muted small">@${esc(bp.username)}</div>` : ""}</div>
+      <button class="btn small ghost" data-action="unblock" data-user="${esc(uid)}">Unblock</button></div>`; }).join("")}
+  </section>` : ""}
+  <section class="block legal-links">
+    <a href="privacy.html">Privacy policy</a>
+    <a href="support.html">Help &amp; support</a>
+  </section>
+  <section class="card danger-zone">
+    <h2 class="h2">Delete account</h2>
+    <p class="muted small">Permanently deletes your account, profile, ratings, rankings, friends and recommendations. This can't be undone.</p>
+    <button class="btn ghost danger" data-action="delete-open">Delete my account</button>
+  </section>
   <p class="muted small center">Show info from <a href="https://www.tvmaze.com" target="_blank" rel="noopener">TVmaze</a>.</p>`;
 }
 
@@ -1298,7 +1361,7 @@ function render() {
   const $me = document.getElementById("meBtn");
   if (guest) { $me.innerHTML = `<span class="btn small primary">Sign up</span>`; $me.href = "#/join"; $me.dataset.action = "join"; $me.setAttribute("aria-label", "Sign up or sign in"); }
   else { $me.innerHTML = avatar(S.me); $me.href = "#/me"; delete $me.dataset.action; $me.setAttribute("aria-label", "Your profile"); }
-  const fo = viewFaceoff() || viewMoveConfirm();
+  const fo = viewFaceoff() || viewMoveConfirm() || viewReport() || viewDeleteConfirm();
   const $ov = document.getElementById("overlay");
   if ($ov.dataset.html !== fo) { $ov.innerHTML = fo; $ov.dataset.html = fo; }
   document.body.classList.toggle("modal-open", !!fo);
@@ -1534,6 +1597,49 @@ document.addEventListener("click", async (e) => {
         break;
       }
       case "install": S.installPrompt?.prompt(); S.installPrompt = null; render(); break;
+      case "report-open":
+        S.report = { userId: el.dataset.user || null, kind: el.dataset.kind || "user", targetId: el.dataset.target || "", about: el.dataset.about || "this" };
+        render(); break;
+      case "report-cancel": S.report = null; render(); break;
+      case "report-send": {
+        const R = S.report;
+        const reason = document.querySelector('input[name="reportReason"]:checked')?.value || "Something else";
+        const details = document.getElementById("reportDetails")?.value.trim() || "";
+        const alsoBlock = document.getElementById("reportBlock")?.checked;
+        el.disabled = true;
+        await S.store.report({ userId: R.userId, kind: R.kind, targetId: R.targetId, reason, details });
+        if (alsoBlock && R.userId) await S.store.block(R.userId);
+        S.report = null;
+        if (alsoBlock) await refreshSocial(); else render();
+        toast(alsoBlock ? "Reported and blocked. Thanks for letting us know." : "Report sent. Thanks for letting us know.");
+        break;
+      }
+      case "block": {
+        const bp = S.people.get(el.dataset.user);
+        if (!confirm(`Block @${bp?.username || "this person"}? They won't be able to send you friend requests or recommendations, and you won't see their activity. You'll also stop being friends.`)) return;
+        await S.store.block(el.dataset.user);
+        await refreshSocial();
+        toast(`Blocked @${bp?.username || ""}`);
+        break;
+      }
+      case "unblock":
+        await S.store.unblock(el.dataset.user);
+        await refreshSocial();
+        toast("Unblocked");
+        break;
+      case "delete-open": S.confirmDelete = true; render(); setTimeout(() => document.getElementById("deleteConfirmInput")?.focus(), 50); break;
+      case "delete-cancel": S.confirmDelete = false; render(); break;
+      case "delete-confirm": {
+        if (document.getElementById("deleteConfirmInput")?.value.trim().toUpperCase() !== "DELETE") return;
+        el.disabled = true;
+        el.textContent = "Deleting…";
+        await S.store.deleteAccount();
+        S.confirmDelete = false;
+        Object.assign(S, { me: null, friends: [], logs: [], myLogs: new Map(), drafts: new Map(), stats: {}, recs: [], blocked: new Set() });
+        location.hash = "#/discover";
+        location.reload();
+        break;
+      }
       case "sign-out":
         if (mode === "demo" && !confirm("Erase the demo data on this device?")) return;
         await S.store.signOut();
@@ -1617,11 +1723,12 @@ document.addEventListener("input", (e) => {
     S.userSearch.q = e.target.value;
     clearTimeout(userTimer);
     userTimer = setTimeout(async () => {
-      S.userSearch.results = await S.store.searchUsers(S.userSearch.q).catch(() => []);
+      S.userSearch.results = (await S.store.searchUsers(S.userSearch.q).catch(() => [])).filter((x) => !S.blocked.has(x.id));
       render();
     }, 300);
   }
   if (e.target.id === "recMsg" && S.recPanel) S.recPanel.msg = e.target.value;
+  if (e.target.id === "deleteConfirmInput") document.getElementById("deleteConfirmBtn").disabled = e.target.value.trim().toUpperCase() !== "DELETE";
   if (S.editDraft && ["editOther", "editSeasons", "editNote"].includes(e.target.id)) readEditForm();
   if (e.target.id === "draftNote") { const d = S.drafts.get(route().arg); if (d) d.note = e.target.value; }
 });
