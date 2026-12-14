@@ -109,7 +109,7 @@ function globalStats(id) {
 }
 // "Everyone" score tile; below the minimum it just says there aren't enough ratings yet
 function everyoneTile(n) {
-  if (n.all) return `<div class="tile"><span class="tile-label">Everyone (${n.all.count})</span><span class="tile-num">${fmt(n.all.avg)}</span>${stars(n.all.avg, { size: "sm" })}</div>`;
+  if (n.all) return `<div class="tile"><span class="tile-label">Everyone</span><span class="tile-num">${fmt(n.all.avg)}</span>${stars(n.all.avg, { size: "sm" })}</div>`;
   return `<div class="tile" title="An overall score appears once ${MIN_RATINGS} people have rated this show"><span class="tile-label">Everyone</span><span class="tile-num">–</span><span class="small muted">Not enough ratings yet</span></div>`;
 }
 
@@ -379,7 +379,7 @@ function viewFeed() {
   ${loved.length ? `<section class="block">
     <h2 class="h2">Your friends love</h2>
     <div class="rail">${loved.map(({ id, a, n }) => { const s = S.shows.get(id); return `
-      <a class="rail-item" href="#/show/${encodeURIComponent(id)}">${poster(s)}<span class="rail-name">${esc(s.name)}</span><span class="rail-score">★ ${fmt(a)} <small>· ${n} friends</small></span></a>`; }).join("")}
+      <a class="rail-item" href="#/show/${encodeURIComponent(id)}">${poster(s)}<span class="rail-name">${esc(s.name)}</span><span class="rail-score">★ ${fmt(a)}</span></a>`; }).join("")}
     </div>
   </section>` : ""}
   <section class="block">
@@ -581,7 +581,7 @@ function showCard(s) {
     <div class="sc-meta">${esc(showMeta(s))}</div>
     <div class="sc-scores">
       <span title="Friends' average">👯 ${n.friendRated ? fmt(n.friendAvg) : "–"}</span>
-      <span title="${n.all ? `Everyone's average (${n.all.count} ratings)` : `Needs ${MIN_RATINGS} ratings for an overall score`}">🌍 ${n.all ? fmt(n.all.avg) : "–"}</span>
+      <span title="${n.all ? "Everyone's average" : "Not enough ratings yet for an overall score"}">🌍 ${n.all ? fmt(n.all.avg) : "–"}</span>
     </div>
   </a>`;
 }
@@ -620,7 +620,7 @@ function viewShow(id) {
 
     <div class="score-tiles">
       <div class="tile"><span class="tile-label">You</span><span class="tile-num">${fmt(myScore)}</span>${stars(myScore, { size: "sm" })}</div>
-      <div class="tile"><span class="tile-label">Friends${n.friendRated ? ` (${n.friendRated})` : ""}</span><span class="tile-num">${fmt(n.friendAvg)}</span>${stars(n.friendAvg, { size: "sm" })}</div>
+      <div class="tile"><span class="tile-label">Friends</span><span class="tile-num">${fmt(n.friendAvg)}</span>${stars(n.friendAvg, { size: "sm" })}</div>
       ${everyoneTile(n)}
     </div>
 
