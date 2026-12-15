@@ -87,7 +87,26 @@ function poster(show, cls = "") {
   return `<div class="poster ph ${cls}" style="--h:${h}"><span>${esc(name)}</span></div>`;
 }
 
-const avatar = (p, cls = "") => `<span class="avatar ${cls}" title="${esc(p?.name || p?.username || "")}">${esc(p?.emoji || "🙂")}</span>`;
+// Thin line icons (replacing emoji throughout the app)
+const ICONS = {
+  share: '<path d="M12 3v12"/><path d="m7.5 7.5 4.5-4.5 4.5 4.5"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/>',
+  send: '<path d="m21 3-9.5 9.5"/><path d="M21 3 14.5 21l-3-8.5L3 9.5z"/>',
+  pencil: '<path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4z"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  users: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M16 4.6a3.5 3.5 0 0 1 0 6.8M18 14a6.5 6.5 0 0 1 3.5 6"/>',
+  check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
+  wave: '<path d="M7 11.5V6.5a1.5 1.5 0 0 1 3 0V11"/><path d="M10 10V4.5a1.5 1.5 0 0 1 3 0V10"/><path d="M13 10V5.5a1.5 1.5 0 0 1 3 0V12"/><path d="M16 9.5a1.5 1.5 0 0 1 3 0V14a7 7 0 0 1-7 7h-1a7 7 0 0 1-5.6-2.8L3 14.6a1.6 1.6 0 0 1 2.4-2.1L7 14"/>',
+  wifi: '<path d="M2 8.8a15 15 0 0 1 20 0"/><path d="M5 12.6a10 10 0 0 1 14 0"/><path d="M8.5 16.4a5 5 0 0 1 7 0"/><circle cx="12" cy="20" r="1"/>',
+};
+const icon = (name, size = 18) => `<svg class="icon" viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name] || ""}</svg>`;
+
+// Avatars: initials on a muted color picked from the name
+function avatar(p, cls = "") {
+  const name = p?.name || p?.username || "";
+  const initials = name.split(/\s+/).filter(Boolean).map((w) => w[0]).join("").slice(0, 2).toUpperCase() || "·";
+  let h = 0; for (const c of name) h = (h * 31 + c.charCodeAt(0)) % 360;
+  return `<span class="avatar ${cls}" title="${esc(name)}" style="--ah:${h}">${esc(initials)}</span>`;
+}
 
 function seasonChips(seasons) {
   const entries = Object.entries(seasons || {}).filter(([, v]) => v > 0).sort((a, b) => a[0] - b[0]);
@@ -310,17 +329,16 @@ function viewAuth() {
   const demo = mode === "demo";
   const pendingShow = S.pendingHash?.startsWith("#/show/") ? S.shows.get(decodeURIComponent(S.pendingHash.slice(7))) : null;
   const tab = S.authTab || "up";
-  const emojis = ["📺", "🍿", "🎬", "🛋️", "🦄", "🐸", "🌮", "👾", "🌙", "🔥", "🐱", "🎧"];
   return `
   <section class="auth">
     <a class="back" href="${esc(S.pendingHash?.startsWith("#/show/") ? S.pendingHash : "#/discover")}">‹ Keep browsing</a>
     <div class="hero">
-      <div class="hero-art" aria-hidden="true">📺</div>
+      <div class="hero-kicker">Rank TV, season by season</div>
       <h1>${esc(APP_NAME)}</h1>
       <p>Log every show you watch, rank it season by season, and see what your friends really thought.</p>
     </div>
     ${pendingShow ? `<div class="card shared-show">${poster(pendingShow, "sm")}<div class="grow"><b>${demo ? "Make a profile" : "Sign up or sign in"} to rate ${esc(pendingShow.name)}</b><div class="muted small">${esc(showMeta(pendingShow))} · you'll go right back to it.</div></div></div>` : ""}
-    ${demo ? `<div class="note">🧪 <b>Demo mode.</b> Your profile and ratings are saved on this device only, and a few pretend friends are added so you can try everything. Connect Supabase to use real accounts (see README).</div>` : `
+    ${demo ? `<div class="note"><b>Demo mode.</b> Your profile and ratings are saved on this device only, and a few pretend friends are added so you can try everything. Connect Supabase to use real accounts (see README).</div>` : `
     <div class="seg" role="tablist">
       <button class="${tab === "up" ? "on" : ""}" data-action="auth-tab" data-tab="up">Create account</button>
       <button class="${tab === "in" ? "on" : ""}" data-action="auth-tab" data-tab="in">Sign in</button>
@@ -332,9 +350,7 @@ function viewAuth() {
       ${demo || tab === "up" ? `
         <label>Your name<input name="name" autocomplete="given-name" maxlength="40" required placeholder="Jamie" /></label>
         <label>Username <span class="hint">friends find you by this</span><input name="username" autocapitalize="none" autocomplete="username" pattern="[a-zA-Z0-9_.]{3,20}" maxlength="20" required placeholder="jamie_watches" /></label>
-        <fieldset class="emoji-pick"><legend>Pick an avatar</legend>
-          ${emojis.map((e, i) => `<label><input type="radio" name="emoji" value="${e}" ${i === 0 ? "checked" : ""} /><span>${e}</span></label>`).join("")}
-        </fieldset>` : ""}
+` : ""}
       <p class="form-error" id="authError" role="alert"></p>
       <button class="btn primary big" type="submit">${demo ? "Start logging" : tab === "up" ? "Create account" : "Sign in"}</button>
       ${demo || tab === "up" ? `<p class="muted small center legal-note">By creating an account you agree to our <a href="privacy.html">Privacy Policy</a>. Need help? <a href="support.html">Support</a></p>` : ""}
@@ -354,7 +370,7 @@ function viewFeed() {
 
   if (!S.friends.length) {
     return `<section class="empty">
-      <div class="empty-art">👋</div>
+      <div class="empty-art">${icon("wave", 40)}</div>
       <h2>Your feed is quiet</h2>
       <p>Add friends to see what they're watching and how they rank it.</p>
       <a class="btn primary" href="#/friends">Find friends</a>
@@ -364,7 +380,7 @@ function viewFeed() {
   const fresh = unseenRecs().filter((r) => S.shows.has(r.showId)).slice(0, 3);
   return `
   ${fresh.length ? `<section class="block">
-    <h2 class="h2">💌 New recommendations</h2>
+    <h2 class="h2">New recommendations</h2>
     ${fresh.map((r) => { const sh = S.shows.get(r.showId); const p = S.people.get(r.from); return `
       <a class="card tag-card" href="#/show/${encodeURIComponent(sh.id)}">
         ${poster(sh, "xs")}
@@ -406,7 +422,7 @@ function feedItem(l) {
       <div class="feed-line">${avatar(p, "xs")} <b>${esc(p?.name || "Someone")}</b> ${STATUS_VERB[l.status] || "logged"} <b>${esc(s.name)}</b></div>
       ${l.score != null ? `<div class="feed-stars">${stars(l.score)} <span class="muted">${fmt(l.score)}</span></div>` : ""}
       ${seasonChips(l.seasons)}
-      ${ww.length ? `<div class="muted small">👯 with ${esc(ww.join(", "))}</div>` : ""}
+      ${ww.length ? `<div class="muted small">Watched with ${esc(ww.join(", "))}</div>` : ""}
       ${l.note ? `<div class="feed-note">“${esc(l.note)}”</div>` : ""}
       <div class="muted small">${ago(l.updatedAt)}</div>
     </div>
@@ -531,7 +547,7 @@ function viewForYou() {
         </div>
       </a>
       <div class="actions">
-        <button class="btn small primary" data-action="rec-want" data-show="${esc(show.id)}">＋ Want to watch</button>
+        <button class="btn small primary" data-action="rec-want" data-show="${esc(show.id)}">${icon("plus", 16)} Want to watch</button>
         <button class="btn small ghost" data-action="not-for-me" data-show="${esc(show.id)}">Not for me</button>
       </div>
     </div>`).join("")}</div>` : `<div class="empty small"><p>You've seen everything we'd suggest. Impressive.</p></div>`}`;
@@ -553,14 +569,14 @@ function viewDiscover() {
     ${searching ? `<button type="button" class="btn small ghost" data-action="clear-search">Clear</button>` : ""}
   </form>
   <div class="filters">
-    ${select("sort", "Sort", [["popular", "🔥 Popular"], ["overall", "⭐ Top rated"], ["friends", "👯 Friends' favorites"], ["newest", "🆕 Newest"], ["az", "🔤 A–Z"]], f.sort)}
+    ${select("sort", "Sort", [["popular", "Popular"], ["overall", "Top rated"], ["friends", "Friends' favorites"], ["newest", "Newest"], ["az", "A–Z"]], f.sort)}
     ${select("genre", "Genre", [["", "Genre"], ...allGenres().map((g) => [g, g])], f.genre)}
     ${select("platform", "Platform", [["", "Platform"], ...PLATFORMS.map((p) => [p, p]), ["other", "Other"]], f.platform)}
     ${select("length", "Episode length", [["", "Episode length"], ...LENGTHS.map((l) => [l.id, l.label])], f.length)}
     ${select("format", "Format", [["", "Format"], ["limited", "Limited / mini series"], ["series", "Multi-season"]], f.format)}
     ${select("decade", "Released", [["", "Released"], ...DECADES.map((d) => [d.id, d.label])], f.decade)}
     ${select("status", "Status", [["", "Status"], ["finished", "Finished"], ["airing", "New episodes coming"], ["upcoming", "Not out yet"]], f.status)}
-    ${S.me ? `<button class="filter chip ${f.friends ? "on" : ""}" data-action="toggle-friends-filter" aria-pressed="${f.friends}">👯 Friends watched</button>` : ""}
+    ${S.me ? `<button class="filter chip ${f.friends ? "on" : ""}" data-action="toggle-friends-filter" aria-pressed="${f.friends}">Friends watched</button>` : ""}
     ${active ? `<button class="filter chip clear" data-action="clear-filters">✕ Clear ${active}</button>` : ""}
   </div>
   <div id="liveResults">
@@ -587,8 +603,8 @@ function showCard(s) {
     <div class="sc-name">${esc(s.name)}</div>
     <div class="sc-meta">${esc(showMeta(s))}</div>
     <div class="sc-scores">
-      <span title="Friends' average">👯 ${n.friendRated ? fmt(n.friendAvg) : "–"}</span>
-      <span title="${n.all ? "Everyone's average" : "Not enough ratings yet for an overall score"}">🌍 ${n.all ? fmt(n.all.avg) : "–"}</span>
+      <span title="Friends' average"><i>Friends</i> ${n.friendRated ? fmt(n.friendAvg) : "–"}</span>
+      <span title="${n.all ? "Everyone's average" : "Not enough ratings yet for an overall score"}"><i>All</i> ${n.all ? fmt(n.all.avg) : "–"}</span>
     </div>
   </a>`;
 }
@@ -652,12 +668,12 @@ function viewShow(id) {
           <div class="row-rate">
             <span class="rate-label">Season ${se.n}${se.episodes ? `<small>${se.episodes} eps</small>` : ""}</span>
             ${stars(d.seasons?.[se.n], { key: "s" + se.n, label: `Season ${se.n} rating` })}
-            <span class="rate-val">${d.seasons?.[se.n] ? fmt(d.seasons[se.n]) : ""}${fa != null ? `<small class="muted" title="Friends' average for this season">👯 ${fmt(fa)}</small>` : ""}</span>
+            <span class="rate-val">${d.seasons?.[se.n] ? fmt(d.seasons[se.n]) : ""}${fa != null ? `<small class="muted" title="Friends' average for this season">friends ${fmt(fa)}</small>` : ""}</span>
           </div>`; }).join("")}
       </div>` : ""}
       <div class="ww">
         <span class="rate-label">Watched with</span>
-        ${S.friends.length ? `<div class="chips">${S.friends.map((f) => `<button type="button" class="chip ${d.watchedWith?.includes(f.id) ? "on" : ""}" data-action="draft-ww" data-user="${esc(f.id)}">${esc(f.emoji)} ${esc(f.name || f.username)}</button>`).join("")}</div>` : `<p class="muted small">Add friends to tag who you watched with.</p>`}
+        ${S.friends.length ? `<div class="chips">${S.friends.map((f) => `<button type="button" class="chip ${d.watchedWith?.includes(f.id) ? "on" : ""}" data-action="draft-ww" data-user="${esc(f.id)}">${avatar(f, "xs")} ${esc(f.name || f.username)}</button>`).join("")}</div>` : `<p class="muted small">Add friends to tag who you watched with.</p>`}
       </div>
       <label class="note-field"><span class="rate-label">Notes</span><textarea id="draftNote" rows="2" maxlength="500" placeholder="Season 2 fell off a cliff…">${esc(d.note)}</textarea></label>
       <div class="actions">
@@ -675,7 +691,7 @@ function viewShow(id) {
             <div><b>${esc(p?.name || p?.username || "Friend")}</b> <span class="muted small">· ${STATUS_LABEL[l.status]} · ${ago(l.updatedAt)}</span></div>
             ${l.score != null ? `<div>${stars(l.score, { size: "sm" })} <b>${fmt(l.score)}</b></div>` : ""}
             ${seasonChips(l.seasons)}
-            ${ww.length ? `<div class="muted small">👯 with ${esc(ww.join(", "))}</div>` : ""}
+            ${ww.length ? `<div class="muted small">Watched with ${esc(ww.join(", "))}</div>` : ""}
             ${l.note ? `<div class="feed-note">“${esc(l.note)}”</div>` : ""}
           </div>
         </a>`; }).join("") : `<p class="muted">None of your friends have logged this yet.</p>`}
@@ -690,9 +706,9 @@ function correctionLine(s) {
   const last = s.edited?.[s.edited.length - 1];
   const mineToUndo = last && S.me && last.userId === S.me.id;
   return `<p class="muted small fix-line">
-    ${last ? `✏️ Info corrected by ${esc(personName(last.userId))} · ${ago(last.createdAt)}${last.note ? ` · “${esc(last.note)}”` : ""}
+    ${last ? `Info corrected by ${esc(personName(last.userId))} · ${ago(last.createdAt)}${last.note ? ` · “${esc(last.note)}”` : ""}
       ${mineToUndo ? `· <button class="linkish" data-action="edit-undo" data-id="${esc(last.id)}">Undo</button>` : ""} · ` : ""}
-    ${!S.me || S.editDraft?.showId === s.id ? "" : `<button class="linkish" data-action="edit-open">✏️ ${last ? "Correct again" : "Wrong info? Suggest a correction"}</button>`}
+    ${!S.me || S.editDraft?.showId === s.id ? "" : `<button class="linkish" data-action="edit-open">${icon("pencil", 14)} ${last ? "Correct again" : "Wrong info? Suggest a correction"}</button>`}
   </p>`;
 }
 
@@ -701,7 +717,7 @@ function correctionForm(s) {
   if (!S.editsOk || D?.showId !== s.id) return "";
   const choices = [...new Set([...PLATFORMS, ...D.platforms])];
   return `<section class="card block fix-form">
-    <h2 class="h2">✏️ Correct ${esc(s.name)}</h2>
+    <h2 class="h2">Correct ${esc(s.name)}</h2>
     <p class="muted small">Fixes show up for everyone on ${esc(APP_NAME)}.</p>
     <span class="rate-label">Where to watch <span class="muted">(pick all)</span></span>
     <div class="chips">${choices.map((p) => `<button type="button" class="chip ${D.platforms.includes(p) ? "on" : ""}" aria-pressed="${D.platforms.includes(p)}" data-action="edit-plat" data-plat="${esc(p)}">${esc(p)}</button>`).join("")}</div>
@@ -761,11 +777,11 @@ function viewShowGuest(s, n, statusText) {
     ${correctionLine(s)}
     <div class="score-tiles">
       ${everyoneTile(n)}
-      <a class="tile tile-cta" href="#/join" data-action="join"><span class="tile-label">You</span><span class="tile-num">＋</span><span class="small">Rate it</span></a>
-      <a class="tile tile-cta" href="#/join" data-action="join"><span class="tile-label">Friends</span><span class="tile-num">👯</span><span class="small">See theirs</span></a>
+      <a class="tile tile-cta" href="#/join" data-action="join"><span class="tile-label">You</span><span class="tile-num">${icon("plus", 30)}</span><span class="small">Rate it</span></a>
+      <a class="tile tile-cta" href="#/join" data-action="join"><span class="tile-label">Friends</span><span class="tile-num">${icon("users", 30)}</span><span class="small">See theirs</span></a>
     </div>
     ${s.summary ? `<p class="summary">${esc(s.summary)}</p>` : ""}
-    <div class="rec-box share-row"><button class="btn share-btn" data-action="share-show">📤 Share</button></div>
+    <div class="rec-box share-row"><button class="btn share-btn" data-action="share-show">${icon("share")} Share</button></div>
     <section class="card block join-cta">
       <h2 class="h2">Rate ${esc(s.name)} season by season</h2>
       <p class="muted">Make a free account to log what you watch, rank your favorites and see how your friends rated it.</p>
@@ -786,14 +802,14 @@ function recBanner(showId) {
 }
 
 function recommendBox(showId) {
-  const shareBtn = `<button class="btn share-btn" data-action="share-show" aria-label="Share this show">📤 Share</button>`;
+  const shareBtn = `<button class="btn share-btn" data-action="share-show" aria-label="Share this show">${icon("share")} Share</button>`;
   if (!S.recsOk) return `<div class="rec-box share-row">${shareBtn}</div>`;
   const sentTo = S.recs.filter((r) => r.from === S.me.id && r.showId === showId).map((r) => r.to);
-  const sentLine = sentTo.length ? `<p class="muted small rec-sent">💌 You recommended this to ${esc(sentTo.map(personName).join(", "))}</p>` : "";
+  const sentLine = sentTo.length ? `<p class="muted small rec-sent">You recommended this to ${esc(sentTo.map(personName).join(", "))}</p>` : "";
   const panel = S.recPanel?.showId === showId ? S.recPanel : null;
   if (!panel) {
     return `<div class="rec-box">
-      <div class="share-row"><button class="btn rec-btn" data-action="rec-open">💌 Recommend to a friend</button>${shareBtn}</div>
+      <div class="share-row"><button class="btn rec-btn" data-action="rec-open">${icon("send")} Recommend to a friend</button>${shareBtn}</div>
       ${sentLine}
     </div>`;
   }
@@ -805,12 +821,12 @@ function recommendBox(showId) {
   }
   const seen = new Set(S.logs.filter((l) => l.showId === showId && l.status !== "want").map((l) => l.userId));
   return `<section class="card block rec-panel">
-    <h2 class="h2">💌 Recommend to a friend</h2>
+    <h2 class="h2">Recommend to a friend</h2>
     <span class="rate-label">Send to</span>
     <div class="chips">${S.friends.map((f) => {
       const sent = sentTo.includes(f.id);
       const note = sent ? " · sent ✓" : seen.has(f.id) ? " · has seen it" : "";
-      return `<button type="button" class="chip ${panel.to.includes(f.id) ? "on" : ""}" data-action="rec-to" data-user="${esc(f.id)}" aria-pressed="${panel.to.includes(f.id)}">${esc(f.emoji)} ${esc(f.name || f.username)}<span class="muted">${note}</span></button>`;
+      return `<button type="button" class="chip ${panel.to.includes(f.id) ? "on" : ""}" data-action="rec-to" data-user="${esc(f.id)}" aria-pressed="${panel.to.includes(f.id)}">${avatar(f, "xs")} ${esc(f.name || f.username)}<span class="muted">${note}</span></button>`;
     }).join("")}</div>
     <label class="note-field"><span class="rate-label">Message</span>
       <textarea id="recMsg" rows="2" maxlength="300">${esc(panel.msg)}</textarea></label>
@@ -847,7 +863,7 @@ function rankedList(logs, { linkUser, recs, editable } = {}) {
   const list = tab === "recs" ? [] : logs.filter(tabs[tab]).sort((a, b) => tab === "ranked" ? rankSort(a, b) : b.updatedAt - a.updatedAt);
   const count = (k) => logs.filter(tabs[k]).length;
   const tabList = [["ranked", "Ranked", count("ranked")], ["watching", "Watching", count("watching")], ["want", "Want to watch", count("want")], ["dropped", "Dropped", count("dropped")]];
-  if (recs) tabList.push(["recs", "💌 From friends", recGroups().length]);
+  if (recs) tabList.push(["recs", "From friends", recGroups().length]);
   return `
   <div class="seg wrap">
     ${tabList.map(([k, t, c]) => `<button class="${tab === k ? "on" : ""}" data-action="rank-tab" data-tab="${k}">${t} <small>${c}</small></button>`).join("")}
@@ -862,7 +878,7 @@ function rankedList(logs, { linkUser, recs, editable } = {}) {
         <div class="muted small">${esc(showMeta(s))}</div>
         ${l.score != null ? `<div>${stars(l.score, { size: "sm" })} <b>${fmt(l.score)}</b></div>` : ""}
         ${seasonChips(l.seasons)}
-        ${(l.watchedWith || []).length ? `<div class="muted small">👯 with ${esc(l.watchedWith.map(personName).join(", "))}</div>` : ""}
+        ${(l.watchedWith || []).length ? `<div class="muted small">Watched with ${esc(l.watchedWith.map(personName).join(", "))}</div>` : ""}
       </div>
     </a></li>`; }).join("")}</ol>` : `<div class="empty small"><p>${linkUser ? "Nothing here yet." : `Nothing here yet. <a href="#/discover">Find a show</a> to log.`}</p></div>`}`;
 }
@@ -873,7 +889,7 @@ function viewRank() {
   const tied = open.reduce((n, g) => n + g.length, 0);
   return `<h1 class="h1">My shows</h1>
   ${open.length ? `<div class="card tie-banner">
-    <div class="grow"><b>⚔️ ${tied} shows are tied</b><div class="muted small">Pick favorites head-to-head so your ranking is exact.</div></div>
+    <div class="grow"><b>${tied} shows are tied</b><div class="muted small">Pick favorites head-to-head so your ranking is exact.</div></div>
     <button class="btn small primary" data-action="settle-ties">Settle ties</button>
   </div>` : ""}
   ${rankedList([...S.myLogs.values()], { recs: S.recsOk, editable: faceoffOk() })}`;
@@ -1054,7 +1070,7 @@ async function stepFaceoff() {
     if (!g) {
       S.faceoff = null;
       render();
-      toast(F.picks ? "Ranking updated 🏆" : "Saved");
+      toast(F.picks ? "Ranking updated" : "Saved");
       return;
     }
     if (F.cur == null) {
@@ -1098,7 +1114,7 @@ function viewFaceoff() {
       </div>
       <h2 class="fo-title" id="foTitle">Which do you like more?</h2>
       <div class="fo-pair">${side(a)}<span class="fo-vs" aria-hidden="true">VS</span>${side(b)}</div>
-      <button class="btn ghost fo-tough" data-action="fo-tough">🤷 Too tough to call</button>
+      <button class="btn ghost fo-tough" data-action="fo-tough">Too tough to call</button>
       <p class="muted small center">${left > 1 ? `About ${left} more pick${left === 1 ? "" : "s"} for ${esc(a.name)}` : `Last pick for ${esc(a.name)}`}${remainingShows ? ` · ${remainingShows} more show${remainingShows === 1 ? "" : "s"} to place` : ""}</p>
     </div>
   </div>`;
@@ -1131,11 +1147,11 @@ function viewRecs() {
         ${r.message ? `<div class="feed-note">“${esc(r.message)}”</div>` : ""}</div>
         <button class="linkish report-mini" data-action="report-open" data-user="${esc(r.from)}" data-kind="recommendation" data-target="${esc(r.id)}" data-about="this recommendation" aria-label="Report this recommendation">Report</button></div>`).join("")}
       <div class="actions">
-        ${!S.myLogs.has(showId) ? `<button class="btn small primary" data-action="rec-want" data-show="${esc(showId)}">＋ Want to watch</button>` : ""}
+        ${!S.myLogs.has(showId) ? `<button class="btn small primary" data-action="rec-want" data-show="${esc(showId)}">${icon("plus", 16)} Want to watch</button>` : ""}
         <a class="btn small" href="#/show/${encodeURIComponent(showId)}">${S.myLogs.has(showId) ? "Open" : "Rate it"}</a>
         <button class="btn small ghost" data-action="rec-dismiss" data-show="${esc(showId)}">Dismiss</button>
       </div>
-    </div>`; }).join("")}</div>` : `<div class="empty small"><div class="empty-art">💌</div><p>No recommendations yet. When friends send you a show, it shows up here.</p></div>`}
+    </div>`; }).join("")}</div>` : `<div class="empty small"><div class="empty-art">${icon("send", 36)}</div><p>No recommendations yet. When friends send you a show, it shows up here.</p></div>`}
   ${sent.length ? `<section class="block">
     <h2 class="h2">You recommended</h2>
     ${sent.map((r) => { const sh = S.shows.get(r.showId); const st = statusOf(r.to, r.showId); return `
@@ -1277,17 +1293,16 @@ function viewMe() {
   <form id="profileForm" class="card form">
     <h2 class="h2">Edit profile</h2>
     <label>Name<input name="name" value="${esc(S.me.name)}" maxlength="40" required /></label>
-    <label>Avatar emoji<input name="emoji" value="${esc(S.me.emoji)}" maxlength="4" required /></label>
     <button class="btn" type="submit">Save</button>
   </form>
   ${!standalone && !isNative ? `<div class="card">
-    <h2 class="h2">📲 Put ${esc(APP_NAME)} on your home screen</h2>
+    <h2 class="h2">Put ${esc(APP_NAME)} on your home screen</h2>
     ${S.installPrompt ? `<button class="btn primary" data-action="install">Install app</button>` : ios
-      ? `<p>In Safari, tap <b>Share</b> <span aria-hidden="true">⬆️</span>, then <b>Add to Home Screen</b>.</p>`
+      ? `<p>In Safari, tap <b>Share</b> ${icon("share", 15)}, then <b>Add to Home Screen</b>.</p>`
       : `<p>In Chrome, open the <b>⋮</b> menu and tap <b>Install app</b> (or <b>Add to Home screen</b>).</p>`}
   </div>` : ""}
   <div class="card">
-    <p class="muted small">${mode === "demo" ? "🧪 Demo mode: everything is saved on this device only. Signing out erases the demo so you can start over." : "Signed in. Your ratings are visible to your friends."}</p>
+    <p class="muted small">${mode === "demo" ? "Demo mode: everything is saved on this device only. Signing out erases the demo so you can start over." : "Signed in. Your ratings are visible to your friends."}</p>
     <button class="btn ghost danger" data-action="sign-out">${mode === "demo" ? "Reset demo" : "Sign out"}</button>
   </div>
   ${S.blocked.size ? `<section class="block"><h2 class="h2">Blocked accounts</h2>
@@ -1499,7 +1514,7 @@ document.addEventListener("click", async (e) => {
         S.editDraft = null;
         await loadEdits();
         render();
-        toast("Thanks! Fixed for everyone ✏️");
+        toast("Thanks! Fixed for everyone");
         break;
       }
       case "edit-reset":
@@ -1546,7 +1561,7 @@ document.addEventListener("click", async (e) => {
         S.recPanel = null;
         await loadRecs();
         render();
-        toast(`Sent to ${names.join(", ")} 💌`);
+        toast(`Sent to ${names.join(", ")}`);
         break;
       }
       case "not-for-me": {
@@ -1577,9 +1592,9 @@ document.addEventListener("click", async (e) => {
         e.preventDefault();
         await S.store.addFriend(el.dataset.user);
         await refreshSocial();
-        toast(friendIds().has(el.dataset.user) ? "You're now friends 🎉" : "Friend request sent");
+        toast(friendIds().has(el.dataset.user) ? "You're now friends" : "Friend request sent");
         break;
-      case "accept": await S.store.acceptRequest(el.dataset.id); await refreshSocial(); toast("You're now friends 🎉"); break;
+      case "accept": await S.store.acceptRequest(el.dataset.id); await refreshSocial(); toast("You're now friends"); break;
       case "decline": await S.store.removeFriendship(el.dataset.user); await refreshSocial(); break;
       case "unfriend":
         if (!confirm("Remove this friend?")) return;
@@ -1738,7 +1753,7 @@ document.addEventListener("submit", async (e) => {
   const data = Object.fromEntries(new FormData(form));
   const btn = form.querySelector("[type=submit]");
   if (form.id === "profileForm") {
-    S.me = await S.store.updateProfile({ name: data.name.trim(), emoji: data.emoji.trim() });
+    S.me = await S.store.updateProfile({ name: data.name.trim() });
     S.people.set(S.me.id, S.me);
     toast("Profile saved");
     render();
@@ -1812,7 +1827,7 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden && S.
     else { loadEdits().then(render); loadCatalog(); } // browsing without an account
   } catch (err) {
     console.error(err);
-    $main.innerHTML = `<div class="empty"><div class="empty-art">📡</div><h2>Can't connect</h2><p class="muted">${esc(err.message || err)}</p><p class="muted small">If you just set up Supabase, make sure you ran supabase.sql.</p><button class="btn primary" onclick="location.reload()">Try again</button></div>`;
+    $main.innerHTML = `<div class="empty"><div class="empty-art">${icon("wifi", 40)}</div><h2>Can't connect</h2><p class="muted">${esc(err.message || err)}</p><p class="muted small">If you just set up Supabase, make sure you ran supabase.sql.</p><button class="btn primary" onclick="location.reload()">Try again</button></div>`;
     return;
   }
   render();

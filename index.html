@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <title>Binge</title>
   <meta name="description" content="Log, rank and compare TV shows with your friends, season by season." />
-  <meta name="theme-color" content="#14111f" />
+  <meta name="theme-color" content="#0e0c0a" />
   <meta property="og:title" content="Binge: rank TV shows with friends" />
   <meta property="og:description" content="Log, rank and compare TV shows with your friends, season by season." />
   <meta property="og:type" content="website" />
@@ -18,7 +18,7 @@
   <meta name="apple-mobile-web-app-title" content="Binge" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="styles.css" />
   <!-- Vercel Web Analytics (plain-HTML version; turn it on in Vercel → your project → Analytics) -->
   <script>window.va = window.va || function () { (window.vaq = window.vaq || []).push(arguments); };</script>
@@ -26,18 +26,18 @@
 </head>
 <body class="signed-out">
   <header class="topbar">
-    <a class="brand" href="#/feed"><span class="brand-mark" aria-hidden="true">▶</span>Binge</a>
+    <a class="brand" href="#/feed"><span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22"><path d="M6 4.5v15l13-7.5z" fill="currentColor"/></svg></span><span class="brand-word">Binge</span></a>
     <a id="meBtn" class="me-btn" href="#/me" aria-label="Your profile"></a>
   </header>
-  <div id="demoRibbon" class="demo-ribbon" hidden>🧪 Demo mode · saved on this device only</div>
+  <div id="demoRibbon" class="demo-ribbon" hidden>Demo mode · saved on this device only</div>
 
   <main id="main"><p class="muted center" style="padding:40px">Loading…</p></main>
 
   <nav class="tabbar" aria-label="Main">
-    <a href="#/feed" data-tab="feed"><span aria-hidden="true">🏠</span>Feed</a>
-    <a href="#/discover" data-tab="discover"><span aria-hidden="true">🔍</span>Discover</a>
-    <a href="#/rank" data-tab="rank"><span aria-hidden="true">🏆</span>My shows<b id="recBadge" class="badge" hidden></b></a>
-    <a href="#/friends" data-tab="friends"><span aria-hidden="true">👯</span>Friends<b id="friendBadge" class="badge" hidden></b></a>
+    <a href="#/feed" data-tab="feed"><span aria-hidden="true"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/></svg></span>Feed</a>
+    <a href="#/discover" data-tab="discover"><span aria-hidden="true"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5z"/></svg></span>Discover</a>
+    <a href="#/rank" data-tab="rank"><span aria-hidden="true"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M8 21h8"/><path d="M12 17v4"/><path d="M7 4h10v5a5 5 0 0 1-10 0z"/><path d="M17 5h3v2a3 3 0 0 1-3 3M7 5H4v2a3 3 0 0 0 3 3"/></svg></span>My shows<b id="recBadge" class="badge" hidden></b></a>
+    <a href="#/friends" data-tab="friends"><span aria-hidden="true"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M16 4.6a3.5 3.5 0 0 1 0 6.8M18 14a6.5 6.5 0 0 1 3.5 6"/></svg></span>Friends<b id="friendBadge" class="badge" hidden></b></a>
   </nav>
   <div id="overlay"></div>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>

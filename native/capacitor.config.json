@@ -2,10 +2,10 @@
   "appId": "com.yourname.binge",
   "appName": "Binge",
   "webDir": "www",
-  "backgroundColor": "#14111f",
+  "backgroundColor": "#0e0c0a",
   "ios": {
     "contentInset": "never",
     "scheme": "Binge",
-    "backgroundColor": "#14111f"
+    "backgroundColor": "#0e0c0a"
   }
 }

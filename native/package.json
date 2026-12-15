@@ -8,7 +8,7 @@
     "copy-web": "node scripts/copy-web.mjs",
     "sync": "npm run copy-web && cap sync ios",
     "open": "cap open ios",
-    "assets": "capacitor-assets generate --ios --iconBackgroundColor '#14111f' --splashBackgroundColor '#14111f' --splashBackgroundColorDark '#14111f'"
+    "assets": "capacitor-assets generate --ios --iconBackgroundColor '#0e0c0a' --splashBackgroundColor '#0e0c0a' --splashBackgroundColorDark '#0e0c0a'"
   },
   "dependencies": {
     "@capacitor/core": "^9.2.0",
