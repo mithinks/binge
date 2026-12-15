@@ -249,6 +249,10 @@ create policy "reports: file"     on public.tv_reports for insert to authenticat
 create policy "reports: read own" on public.tv_reports for select to authenticated using (reporter = auth.uid());
 grant select, insert on public.tv_reports to authenticated;
 
+-- helper/account functions are only for signed-in people (Postgres lets everyone run new functions by default)
+revoke execute on function public.tv_delete_my_account() from public, anon;
+revoke execute on function public.tv_is_blocked(uuid, uuid) from public, anon;
+revoke execute on function public.tv_are_friends(uuid, uuid) from public, anon;
 grant execute on function public.tv_delete_my_account() to authenticated;
 grant execute on function public.tv_is_blocked(uuid, uuid) to authenticated;
 
