@@ -14,7 +14,7 @@ export const APP_NAME = "Binge";
 
 // Shown on the Privacy and Support pages (privacy.html, support.html) and required
 // by the App Store: an address where people can reach you. Example: "help@yourdomain.com"
-export const SUPPORT_EMAIL = "";
+export const SUPPORT_EMAIL = "mia.c.maginn@gmail.com";
 
 // Your website's address, e.g. "https://showdown.vercel.app". Used for links people
 // share from the iPhone app (inside the app the page's own address isn't shareable).
