@@ -1,4 +1,4 @@
-# 📺 Binge — rank TV shows with your friends
+# Showdown — rank TV shows with your friends
 
 A phone-first web app (PWA) for logging and ranking TV shows, season by season, and seeing what your friends thought.
 

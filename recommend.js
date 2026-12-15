@@ -3,7 +3,7 @@
 //      you rate above or below your own average
 //   2. friends: shows they rated highly, counted more for friends whose
 //      ratings line up with yours
-//   3. quality: TVmaze rating/popularity and Binge's overall score
+//   3. quality: TVmaze rating/popularity and Showdown's overall score
 // Everything runs on the device; nothing new is stored on the server.
 
 export const MIN_RATED = 3; // ratings needed before recommendations appear

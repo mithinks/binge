@@ -1,6 +1,6 @@
 {
-  "name": "Binge — rank TV with friends",
-  "short_name": "Binge",
+  "name": "Showdown — rank TV with friends",
+  "short_name": "Showdown",
   "description": "Log, rank and compare TV shows with your friends, season by season.",
   "start_url": "./#/feed",
   "scope": "./",

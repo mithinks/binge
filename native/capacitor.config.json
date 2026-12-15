@@ -1,11 +1,11 @@
 {
-  "appId": "com.yourname.binge",
-  "appName": "Binge",
+  "appId": "com.yourname.showdown",
+  "appName": "Showdown",
   "webDir": "www",
   "backgroundColor": "#0e0c0a",
   "ios": {
     "contentInset": "never",
-    "scheme": "Binge",
+    "scheme": "Showdown",
     "backgroundColor": "#0e0c0a"
   }
 }

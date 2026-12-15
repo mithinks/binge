@@ -1,5 +1,5 @@
 // ─────────────────────────────────────────────────────────────
-//  📺 Binge — settings
+//  Showdown — settings
 // ─────────────────────────────────────────────────────────────
 
 // Paste your Supabase project URL and publishable/anon key here
@@ -10,7 +10,7 @@
 export const SUPABASE_URL = "https://lvnrlogawkjpnlswtwss.supabase.co";
 export const SUPABASE_KEY = "sb_publishable_XNOxRgeh7tQgw5Mjsp2uiA_K8Owq4ev";
 
-export const APP_NAME = "Binge";
+export const APP_NAME = "Showdown";
 
 // Shown on the Privacy and Support pages (privacy.html, support.html) and required
 // by the App Store: an address where people can reach you. Example: "help@yourdomain.com"

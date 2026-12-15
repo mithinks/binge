@@ -1,5 +1,5 @@
 -- ─────────────────────────────────────────────────────────────
---  📺 Binge: Supabase setup
+--  Showdown: Supabase setup
 --  Paste this whole file into Supabase → SQL Editor → New query → Run.
 --  Safe to run again. Every table starts with tv_, so it can share a
 --  project with other apps.
