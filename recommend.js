@@ -46,7 +46,7 @@ export function recommend({ shows, myLogs, friendLogs, friendMatch, globalAvg, s
   // ── 1. taste profile
   const mine = [...myLogs.values()].map((l) => ({ l, score: l.score ?? scoreOf(l), show: showById.get(l.showId) })).filter((x) => x.show);
   const rated = mine.filter((x) => x.score != null);
-  if (rated.length < MIN_RATED) return { ready: false, rated: rated.length, picks: [] };
+  if (rated.length < MIN_RATED) return { ready: false, rated: rated.length, picks: [], scores: new Map() };
   const mean = rated.reduce((a, x) => a + x.score, 0) / rated.length;
 
   const genre = new Map(), platform = new Map(), length = new Map(), era = new Map(), format = new Map();
@@ -117,6 +117,7 @@ export function recommend({ shows, myLogs, friendLogs, friendMatch, globalAvg, s
   }
 
   out.sort((a, b) => b.score - a.score);
+  const scores = new Map(out.map((p) => [p.show.id, p])); // every candidate, for Surprise Me
 
   // ── 4. keep it varied: at most 3 picks "because of" the same show
   const perAnchor = new Map();
@@ -130,5 +131,5 @@ export function recommend({ shows, myLogs, friendLogs, friendMatch, globalAvg, s
     picks.push(p);
     if (picks.length >= limit) break;
   }
-  return { ready: true, rated: rated.length, picks };
+  return { ready: true, rated: rated.length, picks, scores };
 }

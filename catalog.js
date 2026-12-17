@@ -86,13 +86,26 @@ export async function loadCatalogFile() {
   const res = await fetch("catalog.json");
   if (!res.ok) throw new Error(`catalog.json ${res.status}`);
   const file = await res.json();
-  return file.shows.map(([id, name, year, endYear, genres, platform, runtime, seasons, status, img, rating, weight]) => ({
-    id: `tvm:${id}`, name, year, endYear: endYear || null, genres, platform, runtime,
-    seasons: Array.from({ length: seasons || 1 }, (_, i) => ({ n: i + 1, episodes: null })),
-    format: status === "finished" && seasons <= 1 ? "limited" : "series",
-    status, image: img ? (img.startsWith("http") ? img : file.imgPrefix + img) : "", imageLg: "",
-    summary: "", rating: rating || null, weight: weight || 0, partial: true,
-  }));
+  const F = file.fields || ["id", "name", "year", "endYear", "genres", "platform", "runtime", "seasons", "status", "img", "rating", "weight"];
+  const ix = Object.fromEntries(F.map((k, i) => [k, i]));
+  const get = (row, k) => (ix[k] == null ? undefined : row[ix[k]]);
+  return file.shows.map((row) => {
+    const seasons = get(row, "seasons") || 1, status = get(row, "status"), img = get(row, "img");
+    const providers = get(row, "providers"); // streaming services in the US (subscription + free), when known
+    const network = get(row, "platform");
+    return {
+      id: `tvm:${get(row, "id")}`, name: get(row, "name"), year: get(row, "year"), endYear: get(row, "endYear") || null,
+      genres: get(row, "genres") || [], runtime: get(row, "runtime"),
+      platform: providers?.length ? providers[0] : network, platforms: providers?.length ? providers : undefined, network,
+      seasons: Array.from({ length: seasons }, (_, i) => ({ n: i + 1, episodes: null })),
+      format: status === "finished" && seasons <= 1 ? "limited" : "series",
+      status, image: img ? (img.startsWith("http") ? img : file.imgPrefix + img) : "", imageLg: "",
+      summary: "", rating: get(row, "rating") || null, weight: get(row, "weight") || 0,
+      imdb: get(row, "imdb") || null, imdbVotes: get(row, "imdbVotes") || 0, imdbId: get(row, "imdbId") || null,
+      rt: get(row, "rt") ?? null,
+      partial: true,
+    };
+  });
 }
 
 // ── TVmaze requests (it allows ~20 calls / 10 s) ──
@@ -159,6 +172,25 @@ export async function getShow(id, { lane = "now", isWanted } = {}) {
   cache[id] = { at: Date.now(), show, override: cache[id]?.override };
   writeCache(cache);
   return show;
+}
+
+// Episodes of a show (for rating single episodes), cached on the device.
+// → [{ s: season, n: number, name, airdate, runtime }]
+const EP_KEY = "binge.episodes.v1";
+export async function getEpisodes(showId) {
+  if (!showId.startsWith("tvm:")) return [];
+  let cache = {};
+  try { cache = JSON.parse(localStorage.getItem(EP_KEY)) || {}; } catch {}
+  const hit = cache[showId];
+  if (hit && Date.now() - hit.at < CACHE_DAYS * 864e5) return hit.eps;
+  const rows = (await tvFetch(`/shows/${showId.slice(4)}/episodes`)) || [];
+  const eps = rows.filter((e) => e.season > 0 && e.number != null).map((e) => ({ s: e.season, n: e.number, name: e.name || "", airdate: e.airdate || "", runtime: e.runtime || 0 }));
+  // keep the cache small: the 30 most recently opened shows
+  cache[showId] = { at: Date.now(), eps };
+  const keys = Object.keys(cache).sort((a, b) => cache[b].at - cache[a].at);
+  for (const k of keys.slice(30)) delete cache[k];
+  try { localStorage.setItem(EP_KEY, JSON.stringify(cache)); } catch {}
+  return eps;
 }
 
 // Starter shows: looked up once (then cached), streamed into `onShow` as they arrive.

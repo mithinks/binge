@@ -50,6 +50,8 @@ create table if not exists public.tv_logs (
 create index if not exists tv_logs_show_idx on public.tv_logs (show_id);
 -- Order among your own shows with the same score, from face-offs (higher = preferred)
 alter table public.tv_logs add column if not exists tiebreak integer;
+-- Ratings for single episodes, e.g. {"1.3": 4.5} = season 1, episode 3 (don't affect the show's score)
+alter table public.tv_logs add column if not exists episodes jsonb not null default '{}'::jsonb;
 
 -- Show recommendations from one friend to another
 create table if not exists public.tv_recs (

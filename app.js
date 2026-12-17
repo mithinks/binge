@@ -1,5 +1,5 @@
 import { createStore, mode, scoreOf } from "./store.js";
-import { loadStarters, loadCatalogFile, searchShows, getShow, PLATFORMS, LENGTHS, DECADES } from "./catalog.js";
+import { loadStarters, loadCatalogFile, searchShows, getShow, getEpisodes, PLATFORMS, LENGTHS, DECADES } from "./catalog.js";
 import { APP_NAME, MIN_RATINGS, STARTER_SHOWS } from "./config.js";
 import { recommend, MIN_RATED } from "./recommend.js";
 import { isNative, appUrl, shareLink, haptic } from "./native.js";
@@ -28,6 +28,8 @@ const S = {
   editsOk: true, // false until the tv_show_edits table exists
   editDraft: null, // { showId, platforms, other, seasons, status, format, note } while correcting a show
   refreshed: new Set(), // shows re-fetched from TVmaze this session
+  episodes: new Map(), // showId → episode list (loaded when a season is opened)
+  openSeasons: new Set(), // "showId:season" rows whose episodes are showing
   notForMe: new Set(), // shows dismissed from "We think you'd like…" (saved on this device)
   blocked: new Set(), // people I've blocked
   report: null, // { userId, kind, targetId, about } while the report form is open
@@ -36,7 +38,10 @@ const S = {
   starterLoading: true,
   rankTab: "ranked",
   // "filters2": the default sort changed to Popular when the big catalog arrived
-  filters: loadPref("filters2", { genre: "", platform: "", length: "", format: "", decade: "", status: "", friends: false, sort: "popular" }),
+  // "filters3": Top rated (IMDb / Rotten Tomatoes / Showdown combined) became the default sort
+  filters: loadPref("filters3", { genre: "", platform: "", length: "", format: "", decade: "", status: "", friends: false, sort: "overall" }),
+  surprise: null, // { showId, reasons } while the Surprise Me card is open
+  surpriseSeen: new Set(), // shows already suggested this session
   discoverLimit: 48, // Discover shows this many cards, then loads more as you scroll
 };
 
@@ -96,6 +101,8 @@ const ICONS = {
   users: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M16 4.6a3.5 3.5 0 0 1 0 6.8M18 14a6.5 6.5 0 0 1 3.5 6"/>',
   check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
   wave: '<path d="M7 11.5V6.5a1.5 1.5 0 0 1 3 0V11"/><path d="M10 10V4.5a1.5 1.5 0 0 1 3 0V10"/><path d="M13 10V5.5a1.5 1.5 0 0 1 3 0V12"/><path d="M16 9.5a1.5 1.5 0 0 1 3 0V14a7 7 0 0 1-7 7h-1a7 7 0 0 1-5.6-2.8L3 14.6a1.6 1.6 0 0 1 2.4-2.1L7 14"/>',
+  chevron: '<path d="m9 6 6 6-6 6"/>',
+  dice: '<rect x="3.5" y="3.5" width="17" height="17" rx="3.5"/><circle cx="8.5" cy="8.5" r="1.2" fill="currentColor"/><circle cx="15.5" cy="15.5" r="1.2" fill="currentColor"/><circle cx="15.5" cy="8.5" r="1.2" fill="currentColor"/><circle cx="8.5" cy="15.5" r="1.2" fill="currentColor"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/>',
   wifi: '<path d="M2 8.8a15 15 0 0 1 20 0"/><path d="M5 12.6a10 10 0 0 1 14 0"/><path d="M8.5 16.4a5 5 0 0 1 7 0"/><circle cx="12" cy="20" r="1"/>',
 };
 const icon = (name, size = 18) => `<svg class="icon" viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name] || ""}</svg>`;
@@ -130,6 +137,42 @@ function globalStats(id) {
   const st = S.stats[id];
   return st && st.avg != null && st.count >= MIN_RATINGS ? st : null;
 }
+// ── Combined score: outside ratings (IMDb, Rotten Tomatoes) blended with Showdown's own ──
+// Outside ratings carry the score while Showdown has few ratings; as more people rate a
+// show here, Showdown's average takes over. Everything is on a 0–5 scale.
+const TYPICAL = 3.6; // a typical show's score (≈ 7.2/10); thinly-supported ratings are pulled toward it
+function criticScore(s) {
+  let sum = 0, w = 0;
+  if (s.imdb) {
+    // Bayesian average: an 8.9 from 300 votes counts for less than an 8.6 from 300,000
+    const v = s.imdbVotes || 2000, m = 5000;
+    sum += (v * (s.imdb / 2) + m * TYPICAL) / (v + m); w += 1;
+  }
+  if (s.rt != null) { sum += TYPICAL + (s.rt / 20 - TYPICAL) * 0.85; w += 1; }
+  if (!w && s.rating) {
+    // TVmaze rating as a fallback, trusted more for popular shows
+    const conf = Math.min(1, Math.max(0.15, ((s.weight || 85) - 88) / 12));
+    sum += TYPICAL + (s.rating / 2 - TYPICAL) * conf; w += 1;
+  }
+  return w ? sum / w : null;
+}
+const SHOWDOWN_WEIGHT = 8; // Showdown ratings needed to count as much as the outside ratings
+function blendedScore(s) {
+  const ext = criticScore(s);
+  const g = globalStats(s.id); // Showdown average (only once a show has enough ratings)
+  if (!g) return ext;
+  if (ext == null) return g.avg;
+  return (g.count * g.avg + SHOWDOWN_WEIGHT * ext) / (g.count + SHOWDOWN_WEIGHT);
+}
+// "IMDb 8.4 · Rotten Tomatoes 96%" line for a show
+function outsideRatings(s, { long = false } = {}) {
+  const bits = [];
+  if (s.imdb) bits.push(`<span class="xr"><b>IMDb</b> ${s.imdb.toFixed(1)}${long && s.imdbVotes ? ` <small>(${s.imdbVotes >= 1000 ? Math.round(s.imdbVotes / 1000) + "K" : s.imdbVotes})</small>` : ""}</span>`);
+  if (s.rt != null) bits.push(`<span class="xr"><b>Rotten Tomatoes</b> ${s.rt}%</span>`);
+  if (!bits.length && s.rating && long) bits.push(`<span class="xr"><b>TVmaze</b> ${s.rating.toFixed(1)}</span>`);
+  return bits.join("");
+}
+
 // "Everyone" score tile; below the minimum it just says there aren't enough ratings yet
 function everyoneTile(n) {
   if (n.all) return `<div class="tile"><span class="tile-label">Everyone</span><span class="tile-num">${fmt(n.all.avg)}</span>${stars(n.all.avg, { size: "sm" })}</div>`;
@@ -466,7 +509,7 @@ function applyFilters(list) {
   const sorters = {
     // most popular first; among equally popular shows, the most recent/still-airing ones
     popular: (a, b) => (b.weight || 0) - (a.weight || 0) || recency(b) - recency(a) || (b.rating || 0) - (a.rating || 0),
-    overall: (a, b) => (globalStats(b.id)?.avg ?? -1) - (globalStats(a.id)?.avg ?? -1) || (b.rating || 0) - (a.rating || 0),
+    overall: (a, b) => (blendedScore(b) ?? -1) - (blendedScore(a) ?? -1) || (b.weight || 0) - (a.weight || 0),
     friends: (a, b) => friendAvg(b.id) - friendAvg(a.id) || (b.weight || 0) - (a.weight || 0),
     newest: (a, b) => (b.year || 0) - (a.year || 0),
     az: (a, b) => a.name.localeCompare(b.name, undefined, { ignorePunctuation: true, sensitivity: "base" }),
@@ -501,6 +544,73 @@ function getRecs() {
   });
   recCache = { key, value };
   return value;
+}
+
+// ───────────────────────── Surprise me ─────────────────────────
+// Picks a random show that fits the current filters (or search), leaning toward highly rated
+// ones (IMDb / Rotten Tomatoes / Showdown combined) and, once you've rated a few shows, toward
+// your taste and what friends with similar taste loved. Never something you've logged.
+function activeFilterLabels() {
+  const f = S.filters, out = [];
+  if (f.platform) out.push(f.platform === "other" ? "Other services" : f.platform);
+  if (f.genre) out.push(f.genre);
+  if (f.length) out.push(LENGTHS.find((x) => x.id === f.length)?.label);
+  if (f.format) out.push(f.format === "limited" ? "Limited series" : "Multi-season");
+  if (f.decade) out.push(DECADES.find((x) => x.id === f.decade)?.label);
+  if (f.status) out.push({ finished: "Finished", airing: "New episodes coming", upcoming: "Not out yet" }[f.status]);
+  if (f.friends) out.push("Friends watched");
+  return out.filter(Boolean);
+}
+function pickSurprise() {
+  const searching = S.search.ids !== null;
+  const base = (searching ? S.search.ids : [...S.catalogIds]).map((id) => S.shows.get(id)).filter(Boolean);
+  let list = applyFilters(base).filter((s) => s.status !== "upcoming" && !S.myLogs.has(s.id) && !S.notForMe.has(s.id));
+  if (!list.length) return null;
+  const unseen = list.filter((s) => !S.surpriseSeen.has(s.id));
+  if (unseen.length) list = unseen; else S.surpriseSeen.clear();
+  const recs = S.me ? getRecs() : null;
+  const personal = recs?.ready ? recs.scores : null;
+  const scored = list.map((s) => {
+    const p = personal?.get(s.id);
+    return { s, p, total: (blendedScore(s) ?? 3) + (p ? 0.6 * p.score : 0) };
+  }).sort((a, b) => b.total - a.total);
+  // a random pick from the best ~15% (at least 12), better ones more likely
+  const pool = scored.slice(0, Math.max(12, Math.ceil(scored.length * 0.15)));
+  const weights = pool.map((x) => Math.exp(2 * (x.total - pool[0].total)));
+  let r = Math.random() * weights.reduce((a, b) => a + b, 0);
+  const choice = pool.find((x, i) => (r -= weights[i]) <= 0) || pool[0];
+  S.surpriseSeen.add(choice.s.id);
+  const reasons = [...(choice.p?.reasons || [])];
+  const filt = activeFilterLabels();
+  if (filt.length) reasons.push(`Fits your filters: ${filt.join(" · ")}`);
+  if (searching) reasons.push(`From your search for “${S.search.term}”`);
+  return { showId: choice.s.id, reasons, pool: list.length };
+}
+function viewSurprise() {
+  const P = S.surprise;
+  if (!P) return "";
+  const s = S.shows.get(P.showId);
+  if (!s) return "";
+  const xr = outsideRatings(s, { long: true });
+  return `<div class="fo-overlay" role="dialog" aria-modal="true" aria-labelledby="spTitle">
+    <div class="fo-sheet surprise-sheet">
+      <div class="fo-top"><span class="fo-tier">${icon("dice", 14)} Surprise pick <span class="muted">· from ${P.pool.toLocaleString()} show${P.pool === 1 ? "" : "s"}</span></span>
+        <button class="btn small ghost" data-action="surprise-close">Close</button></div>
+      <a class="sp-show" href="#/show/${encodeURIComponent(s.id)}" data-action="surprise-open">
+        ${poster(s, "lg")}
+        <div class="grow"><h2 class="fo-title sp-title" id="spTitle">${esc(s.name)}</h2>
+          <div class="muted small">${esc(showMeta(s))}</div>
+          ${s.genres?.length ? `<div class="muted small">${esc(s.genres.slice(0, 3).join(" · "))}</div>` : ""}
+          ${xr ? `<div class="xratings sp-x">${xr}</div>` : ""}</div>
+      </a>
+      ${P.reasons.length ? `<div class="sp-why">${P.reasons.map((x) => `<div class="why">${esc(x)}</div>`).join("")}</div>` : ""}
+      <div class="sp-actions">
+        <a class="btn primary" href="#/show/${encodeURIComponent(s.id)}" data-action="surprise-open">Open show</a>
+        ${S.me ? `<button class="btn" data-action="rec-want" data-show="${esc(s.id)}">${icon("plus", 16)} Want to watch</button>` : ""}
+      </div>
+      <button class="btn ghost fo-tough" data-action="surprise">${icon("dice", 16)} Spin again</button>
+    </div>
+  </div>`;
 }
 
 // the row at the top of Discover
@@ -569,7 +679,8 @@ function viewDiscover() {
     ${searching ? `<button type="button" class="btn small ghost" data-action="clear-search">Clear</button>` : ""}
   </form>
   <div class="filters">
-    ${select("sort", "Sort", [["popular", "Popular"], ["overall", "Top rated"], ["friends", "Friends' favorites"], ["newest", "Newest"], ["az", "A–Z"]], f.sort)}
+    <button class="filter chip surprise" data-action="surprise">${icon("dice", 15)} Surprise me</button>
+    ${select("sort", "Sort", [["overall", "Top rated"], ["popular", "Popular"], ["friends", "Friends' favorites"], ["newest", "Newest"], ["az", "A–Z"]], f.sort)}
     ${select("genre", "Genre", [["", "Genre"], ...allGenres().map((g) => [g, g])], f.genre)}
     ${select("platform", "Platform", [["", "Platform"], ...PLATFORMS.map((p) => [p, p]), ["other", "Other"]], f.platform)}
     ${select("length", "Episode length", [["", "Episode length"], ...LENGTHS.map((l) => [l.id, l.label])], f.length)}
@@ -604,7 +715,7 @@ function showCard(s) {
     <div class="sc-meta">${esc(showMeta(s))}</div>
     <div class="sc-scores">
       <span title="Friends' average"><i>Friends</i> ${n.friendRated ? fmt(n.friendAvg) : "–"}</span>
-      <span title="${n.all ? "Everyone's average" : "Not enough ratings yet for an overall score"}"><i>All</i> ${n.all ? fmt(n.all.avg) : "–"}</span>
+      ${n.all ? `<span title="Everyone on Showdown"><i>All</i> ${fmt(n.all.avg)}</span>` : s.imdb ? `<span title="IMDb rating"><i>IMDb</i> ${s.imdb.toFixed(1)}</span>` : `<span title="Not enough ratings yet for an overall score"><i>All</i> –</span>`}
     </div>
   </a>`;
 }
@@ -623,7 +734,7 @@ function viewShow(id) {
   }
   const n = showNumbers(id);
   const mine = n.mine;
-  const d = S.drafts.get(id) || (mine ? structuredClone(mine) : { showId: id, status: "finished", rating: null, seasons: {}, watchedWith: [], note: "" });
+  const d = S.drafts.get(id) || (mine ? structuredClone(mine) : { showId: id, status: "finished", rating: null, seasons: {}, episodes: {}, watchedWith: [], note: "" });
   S.drafts.set(id, d);
   const fids = friendIds();
   const others = S.logs.filter((l) => l.showId === id && l.userId !== S.me.id && (fids.has(l.userId) || (l.watchedWith || []).includes(S.me.id)));
@@ -647,6 +758,8 @@ function viewShow(id) {
       ${everyoneTile(n)}
     </div>
 
+    ${outsideRatings(s, { long: true }) ? `<div class="xratings">${outsideRatings(s, { long: true })}${s.imdbId ? `<a class="xr-link" href="https://www.imdb.com/title/${esc(s.imdbId)}/" target="_blank" rel="noopener">IMDb page</a>` : ""}</div>` : ""}
+    ${s.network && s.platforms?.length && !s.platforms.includes(s.network) ? `<p class="muted small orig-net">Originally on ${esc(s.network)}</p>` : ""}
     ${s.summary ? `<p class="summary">${esc(s.summary)}</p>` : ""}
 
     ${recommendBox(id)}
@@ -664,12 +777,16 @@ function viewShow(id) {
       </div>
       <p class="muted small">Leave overall empty to use the average of your season ratings. Tap a star's left half for ½.</p>
       <div class="seasons">
-        ${s.seasons.map((se) => { const fa = seasonFriendAvg(se.n); return `
-          <div class="row-rate">
-            <span class="rate-label">Season ${se.n}${se.episodes ? `<small>${se.episodes} eps</small>` : ""}</span>
+        ${s.seasons.map((se) => { const fa = seasonFriendAvg(se.n); const open = S.openSeasons.has(`${id}:${se.n}`);
+          const epRated = Object.keys(d.episodes || {}).filter((k) => k.startsWith(se.n + ".")).length;
+          return `
+          <div class="row-rate season-row">
+            ${id.startsWith("tvm:") ? `<button type="button" class="ep-toggle ${open ? "open" : ""}" data-action="season-toggle" data-season="${se.n}" aria-expanded="${open}" aria-label="${open ? "Hide" : "Show"} season ${se.n} episodes">${icon("chevron", 16)}</button>` : ""}
+            <span class="rate-label">Season ${se.n}${se.episodes || epRated ? `<small>${se.episodes ? `${se.episodes} eps` : ""}${epRated ? `${se.episodes ? " · " : ""}${epRated} rated` : ""}</small>` : ""}</span>
             ${stars(d.seasons?.[se.n], { key: "s" + se.n, label: `Season ${se.n} rating` })}
             <span class="rate-val">${d.seasons?.[se.n] ? fmt(d.seasons[se.n]) : ""}${fa != null ? `<small class="muted" title="Friends' average for this season">friends ${fmt(fa)}</small>` : ""}</span>
-          </div>`; }).join("")}
+          </div>
+          ${open ? episodeList(id, se.n, d, n.friendLogs) : ""}`; }).join("")}
       </div>` : ""}
       <div class="ww">
         <span class="rate-label">Watched with</span>
@@ -698,6 +815,32 @@ function viewShow(id) {
     </section>
     ${seasonCount > 1 && n.friendLogs.length ? seasonChart(s, n.friendLogs, mine) : ""}
   </article>`;
+}
+
+// Episodes of one season, each with its own stars (beta). Episode ratings don't change the show's score.
+function episodeList(showId, season, d, friendLogs) {
+  const all = S.episodes.get(showId);
+  if (!all) {
+    if (!S.episodes.has(showId + ":loading")) {
+      S.episodes.set(showId + ":loading", true);
+      getEpisodes(showId).then((eps) => { S.episodes.set(showId, eps); render(); })
+        .catch(() => { S.episodes.set(showId, []); toast("Couldn't load episodes"); render(); })
+        .finally(() => S.episodes.delete(showId + ":loading"));
+    }
+    return `<div class="ep-list"><p class="muted small ep-loading">Loading episodes…</p></div>`;
+  }
+  const eps = all.filter((e) => e.s === season);
+  if (!eps.length) return `<div class="ep-list"><p class="muted small">No episode list for this season yet.</p></div>`;
+  const friendAvg = (k) => avg(friendLogs.map((l) => l.episodes?.[k]).filter((v) => v > 0));
+  return `<div class="ep-list" role="group" aria-label="Season ${season} episodes">
+    ${eps.map((e) => { const k = `${e.s}.${e.n}`; const fa = friendAvg(k); return `
+      <div class="row-rate ep-row">
+        <span class="ep-label"><b>E${e.n}</b> <span class="ep-name">${esc(e.name)}</span></span>
+        ${stars(d.episodes?.[k], { key: "e" + k, size: "ep", label: `Season ${e.s} episode ${e.n} rating` })}
+        <span class="rate-val">${d.episodes?.[k] ? fmt(d.episodes[k]) : ""}${fa != null ? `<small class="muted">friends ${fmt(fa)}</small>` : ""}</span>
+      </div>`; }).join("")}
+    <p class="muted small ep-note">Episode ratings are just for you and your friends; they don't change your score for the show.</p>
+  </div>`;
 }
 
 // ───────────────────────── Show info corrections ─────────────────────────
@@ -780,6 +923,8 @@ function viewShowGuest(s, n, statusText) {
       <a class="tile tile-cta" href="#/join" data-action="join"><span class="tile-label">You</span><span class="tile-num">${icon("plus", 30)}</span><span class="small">Rate it</span></a>
       <a class="tile tile-cta" href="#/join" data-action="join"><span class="tile-label">Friends</span><span class="tile-num">${icon("users", 30)}</span><span class="small">See theirs</span></a>
     </div>
+    ${outsideRatings(s, { long: true }) ? `<div class="xratings">${outsideRatings(s, { long: true })}${s.imdbId ? `<a class="xr-link" href="https://www.imdb.com/title/${esc(s.imdbId)}/" target="_blank" rel="noopener">IMDb page</a>` : ""}</div>` : ""}
+    ${s.network && s.platforms?.length && !s.platforms.includes(s.network) ? `<p class="muted small orig-net">Originally on ${esc(s.network)}</p>` : ""}
     ${s.summary ? `<p class="summary">${esc(s.summary)}</p>` : ""}
     <div class="rec-box share-row"><button class="btn share-btn" data-action="share-show">${icon("share")} Share</button></div>
     <section class="card block join-cta">
@@ -1377,7 +1522,7 @@ function render() {
   const $me = document.getElementById("meBtn");
   if (guest) { $me.innerHTML = `<span class="btn small primary">Sign up</span>`; $me.href = "#/join"; $me.dataset.action = "join"; $me.setAttribute("aria-label", "Sign up or sign in"); }
   else { $me.innerHTML = avatar(S.me); $me.href = "#/me"; delete $me.dataset.action; $me.setAttribute("aria-label", "Your profile"); }
-  const fo = viewFaceoff() || viewMoveConfirm() || viewReport() || viewDeleteConfirm();
+  const fo = viewFaceoff() || viewMoveConfirm() || viewReport() || viewDeleteConfirm() || viewSurprise();
   const $ov = document.getElementById("overlay");
   if ($ov.dataset.html !== fo) { $ov.innerHTML = fo; $ov.dataset.html = fo; }
   document.body.classList.toggle("modal-open", !!fo);
@@ -1401,6 +1546,7 @@ function setDraftStars(key, val) {
   const d = S.drafts.get(id);
   if (!d) return;
   if (key === "overall") d.rating = d.rating === val ? null : val;
+  else if (key.startsWith("e")) { const k = key.slice(1); d.episodes = { ...d.episodes }; if (d.episodes[k] === val) delete d.episodes[k]; else d.episodes[k] = val; }
   else { const n = key.slice(1); d.seasons = { ...d.seasons }; if (d.seasons[n] === val) delete d.seasons[n]; else d.seasons[n] = val; }
   haptic();
   render();
@@ -1451,9 +1597,9 @@ document.addEventListener("click", async (e) => {
         await refreshSocial();
         toast("Removed");
         break;
-      case "toggle-friends-filter": S.filters.friends = !S.filters.friends; savePref("filters2", S.filters); resetMore(); render(); break;
+      case "toggle-friends-filter": S.filters.friends = !S.filters.friends; savePref("filters3", S.filters); resetMore(); render(); break;
       case "more": S.discoverLimit += 48; render(); break;
-      case "clear-filters": Object.assign(S.filters, { genre: "", platform: "", length: "", format: "", decade: "", status: "", friends: false }); savePref("filters2", S.filters); resetMore(); render(); break;
+      case "clear-filters": Object.assign(S.filters, { genre: "", platform: "", length: "", format: "", decade: "", status: "", friends: false }); savePref("filters3", S.filters); resetMore(); render(); break;
       case "clear-search": searchSeq++; S.search = { q: "", term: "", ids: null, loading: false, error: "" }; render(); break;
       case "rank-tab": S.rankTab = el.dataset.tab; render(); break;
       case "settle-ties": settleTies(); break;
@@ -1468,6 +1614,21 @@ document.addEventListener("click", async (e) => {
       }
       case "fo-tough": { const F = S.faceoff; if (!F) return; F.lo = F.hi = F.mid; await stepFaceoff(); break; }
       case "fo-stop": S.faceoff = null; render(); break;
+      case "surprise": {
+        const pick = pickSurprise();
+        if (!pick) { S.surprise = null; render(); toast("Nothing left to suggest here. Try changing your filters."); break; }
+        S.surprise = pick;
+        haptic("medium");
+        render();
+        break;
+      }
+      case "surprise-close": S.surprise = null; render(); break;
+      case "surprise-open": S.surprise = null; break; // the link itself opens the show
+      case "season-toggle": {
+        const k = `${id}:${el.dataset.season}`;
+        if (S.openSeasons.has(k)) S.openSeasons.delete(k); else S.openSeasons.add(k);
+        render(); break;
+      }
       case "share-show": {
         const sh = S.shows.get(id);
         const mine = S.myLogs.get(id);
@@ -1576,6 +1737,7 @@ document.addEventListener("click", async (e) => {
         el.disabled = true;
         await S.store.saveShow(await fullShow(showId));
         await S.store.saveLog({ showId, status: "want", rating: null, seasons: {}, watchedWith: [], note: "" });
+        if (S.surprise?.showId === showId) S.surprise = null;
         await refreshSocial();
         toast(`Added ${S.shows.get(showId).name} to Want to watch`);
         break;
@@ -1682,7 +1844,7 @@ document.addEventListener("keydown", (e) => {
 document.addEventListener("change", (e) => {
   if (S.editDraft && ["editStatus", "editFormat"].includes(e.target.id)) readEditForm();
   const f = e.target.dataset.filter;
-  if (f) { S.filters[f] = e.target.value; savePref("filters2", S.filters); resetMore(); render(); }
+  if (f) { S.filters[f] = e.target.value; savePref("filters3", S.filters); resetMore(); render(); }
 });
 
 let searchTimer, searchSeq = 0;

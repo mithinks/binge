@@ -34,7 +34,7 @@ async function supabaseStore() {
   const profileRow = (r) => r && { id: r.id, username: r.username, name: r.name, emoji: r.emoji };
   const logRow = (r) => ({
     userId: r.user_id, showId: r.show_id, status: r.status, rating: r.rating == null ? null : +r.rating,
-    seasons: r.seasons || {}, watchedWith: r.watched_with || [], note: r.note || "",
+    seasons: r.seasons || {}, episodes: r.episodes || {}, watchedWith: r.watched_with || [], note: r.note || "",
     score: r.score == null ? null : +r.score, updatedAt: Date.parse(r.updated_at),
     tiebreak: r.tiebreak ?? null,
   });
@@ -132,10 +132,15 @@ async function supabaseStore() {
     async visibleLogs() { return ok(await sb.from("tv_logs").select(LOG_COLS).order("updated_at", { ascending: false }).limit(2000)).map(logRow); },
     async saveLog(log) {
       const score = scoreOf(log);
-      ok(await sb.from("tv_logs").upsert({
+      const row = {
         user_id: me.id, show_id: log.showId, status: log.status, rating: log.rating || null, seasons: log.seasons || {},
         watched_with: log.watchedWith || [], note: log.note || "", score, updated_at: new Date().toISOString(),
-      }));
+      };
+      // episode ratings live in their own column (added in supabase.sql); only send them when there are some
+      if (log.episodes && Object.keys(log.episodes).length) row.episodes = log.episodes;
+      const res = await sb.from("tv_logs").upsert(row);
+      if (res.error && /episodes/.test(res.error.message)) throw new Error("Episode ratings need the latest supabase.sql. Run it in Supabase, then try again.");
+      ok(res);
     },
     async deleteLog(showId) { ok(await sb.from("tv_logs").delete().eq("user_id", me.id).eq("show_id", showId)); },
 

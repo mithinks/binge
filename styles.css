@@ -522,3 +522,37 @@ input:focus, select:focus, textarea:focus { outline: 1px solid var(--gold); }
 .summary { color: #d8cfbf; }
 .stars-bg { color: #3b332b; }
 .chip .avatar.xs { width: 20px; height: 20px; font-size: 8.5px; margin: -2px 4px 0 -4px; vertical-align: middle; }
+
+/* ── episode ratings (beta) ── */
+.season-row { position: relative; }
+.ep-toggle { flex: none; width: 28px; height: 28px; margin-left: -6px; border: 0; background: transparent; color: var(--muted); display: grid; place-items: center; cursor: pointer; border-radius: 50%; transition: transform .18s ease, color .18s; }
+.ep-toggle.open { transform: rotate(90deg); color: var(--gold); }
+.ep-toggle:focus-visible { outline: 1px solid var(--gold); }
+.season-row .rate-label { width: 74px; }
+.ep-list { margin: 0 0 6px 22px; padding-left: 12px; border-left: 1px solid var(--line); }
+.ep-row { padding: 5px 0; border-top: 0; }
+.ep-label { width: 104px; flex: none; font-size: 12.5px; line-height: 1.25; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.ep-label b { color: var(--gold); font-weight: 600; margin-right: 2px; }
+.ep-name { color: #cfc5b4; }
+.stars.ep, .stars.interactive.ep { font-size: 19px; letter-spacing: 2px; }
+.ep-note, .ep-loading { margin: 6px 0 4px; }
+@media (prefers-reduced-motion: reduce) { .ep-toggle { transition: none; } }
+
+/* ── outside ratings ── */
+.xratings { display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: baseline; margin: 12px 0 2px; font-size: 14px; }
+.xr b { font-weight: 600; color: var(--gold); text-transform: uppercase; letter-spacing: .1em; font-size: 10.5px; margin-right: 4px; }
+.xr small { color: var(--muted); }
+.xr-link { font-size: 12.5px; color: var(--muted); margin-left: auto; }
+.orig-net { margin: 4px 0 0; }
+
+/* ── Surprise me ── */
+.filter.chip.surprise { color: var(--gold); border-color: color-mix(in srgb, var(--gold) 55%, var(--line)); display: inline-flex; align-items: center; gap: 6px; }
+.surprise-sheet { display: flex; flex-direction: column; gap: 14px; }
+.sp-show { display: flex; gap: 16px; align-items: flex-end; text-decoration: none; }
+.sp-show .poster.lg { width: 116px; }
+.sp-title { text-align: left; margin: 0 0 6px; font-size: 30px; line-height: 1.05; }
+.sp-x { margin-top: 8px; }
+.sp-why { display: flex; flex-direction: column; gap: 2px; }
+.sp-actions { display: flex; gap: 8px; }
+.sp-actions .btn { flex: 1; }
+.fo-tier .icon { vertical-align: -2px; }
