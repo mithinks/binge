@@ -2,7 +2,7 @@
 //  • App files: served from cache instantly, refreshed in the background.
 //  • Show posters: cached after the first view.
 //  • Everything else (Supabase, TVmaze searches): straight to the network.
-const VERSION = "binge-v24";
+const VERSION = "binge-v25";
 const SHELL = ["./", "index.html", "styles.css", "app.js", "store.js", "catalog.js", "config.js", "recommend.js", "native.js", "manifest.json", "privacy.html", "support.html", "legal.css", "legal.js", "icon.svg", "icon-192.png"];
 
 self.addEventListener("install", (e) => {
