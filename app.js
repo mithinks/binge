@@ -128,7 +128,7 @@ function showMeta(show) {
   const bits = [];
   if (show.year) bits.push(show.endYear && show.endYear !== show.year ? `${show.year}–${show.endYear}` : show.status === "airing" ? `${show.year}–` : `${show.year}`);
   const plats = platformsOf(show);
-  if (plats.length) bits.push(plats.join(", "));
+  if (plats.length) bits.push(plats.slice(0, 2).join(", ") + (plats.length > 2 ? ` +${plats.length - 2}` : ""));
   return bits.join(" · ");
 }
 

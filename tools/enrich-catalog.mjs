@@ -46,26 +46,30 @@ async function pool(items, n, fn) {
   await Promise.all(Array.from({ length: n }, async () => { while (i < items.length) { const k = i++; await fn(items[k], k); } }));
 }
 
-// ── streaming service names → the names Showdown uses
-const SUFFIXES = [/ Amazon Channel$/i, / Apple TV Channel$/i, / Roku Premium Channel$/i, / with Ads$/i, / Basic$/i, / Standard with Ads$/i];
+// ── streaming service names → the names Showdown uses (TMDB's raw names are cached; this runs at write time)
+const SUFFIXES = [/ Amazon Channel$/i, / Apple TV Channel$/i, / Roku Premium Channel$/i, / with Ads$/i, / Standard with Ads$/i,
+  / Standard$/i, / Basic$/i, / Essential$/i, / Premium Plus$/i, / Premium$/i, / Free$/i];
 const PROVIDER_MAP = {
-  "Netflix": "Netflix", "Netflix basic": "Netflix", "Hulu": "Hulu", "Disney Plus": "Disney+", "Disney+": "Disney+",
-  "Max": "HBO Max", "HBO Max": "HBO Max", "HBO": "HBO Max",
-  "Amazon Prime Video": "Prime Video", "Prime Video": "Prime Video", "Amazon Video": null, "Freevee": "Prime Video",
-  "Apple TV Plus": "Apple TV", "Apple TV+": "Apple TV", "Apple TV": null,
-  "Peacock": "Peacock", "Peacock Premium": "Peacock", "Peacock Premium Plus": "Peacock",
-  "Paramount Plus": "Paramount+", "Paramount+": "Paramount+", "Paramount Plus Premium": "Paramount+", "Paramount+ with Showtime": "Paramount+", "Showtime": "Paramount+",
-  "AMC+": "AMC+", "AMC Plus": "AMC+", "Starz": "Starz", "MGM Plus": "MGM+", "MGM+": "MGM+", "BritBox": "BritBox", "Acorn TV": "Acorn TV",
-  "Crunchyroll": "Crunchyroll", "Tubi TV": "Tubi", "Tubi": "Tubi", "Pluto TV": "Pluto TV", "The Roku Channel": "Roku Channel",
-  "fuboTV": null, "Philo": null, "Sling TV": null, "YouTube TV": null, "DIRECTV": null, "Spectrum On Demand": null, // live-TV bundles
+  "netflix": "Netflix", "hulu": "Hulu", "disney plus": "Disney+", "disney+": "Disney+",
+  "max": "HBO Max", "hbo max": "HBO Max", "hbo": "HBO Max",
+  "amazon prime video": "Prime Video", "prime video": "Prime Video", "amazon video": null, "freevee": "Prime Video", "amazon mx player": "MX Player",
+  "apple tv": "Apple TV", "apple tv plus": "Apple TV", "apple tv+": "Apple TV",
+  "peacock": "Peacock", "paramount plus": "Paramount+", "paramount+": "Paramount+", "paramount+ with showtime": "Paramount+", "showtime": "Paramount+",
+  "amc+": "AMC+", "amc plus": "AMC+", "starz": "Starz", "mgm plus": "MGM+", "mgm+": "MGM+", "britbox": "BritBox", "acorn tv": "Acorn TV",
+  "discovery+": "Discovery+", "discovery plus": "Discovery+", "crunchyroll": "Crunchyroll", "tubi tv": "Tubi", "tubi": "Tubi",
+  "pluto tv": "Pluto TV", "the roku channel": "Roku Channel", "roku channel": "Roku Channel",
+  // live-TV bundles aren't streaming homes for a show
+  "fubotv": null, "fubo": null, "philo": null, "sling tv": null, "youtube tv": null, "directv": null, "directv stream": null, "spectrum on demand": null,
 };
 function normalizeProvider(name) {
   let n = name.trim();
   for (const re of SUFFIXES) n = n.replace(re, "");
-  if (n in PROVIDER_MAP) return PROVIDER_MAP[n];
-  if (name in PROVIDER_MAP) return PROVIDER_MAP[name];
+  const k = n.toLowerCase();
+  if (k in PROVIDER_MAP) return PROVIDER_MAP[k];
+  if (name.toLowerCase() in PROVIDER_MAP) return PROVIDER_MAP[name.toLowerCase()];
   return n;
 }
+const cleanProviders = (raw) => [...new Set((raw || []).map(normalizeProvider).filter(Boolean))];
 
 // ──────────────────────────────────────────────────────────────
 const file = JSON.parse(fs.readFileSync(CATALOG));
@@ -116,7 +120,7 @@ const TMDB_IS_V3 = /^[0-9a-f]{32}$/i.test(TMDB_KEY);
 const TMDB_HEADERS = TMDB_KEY && !TMDB_IS_V3 ? { Authorization: `Bearer ${TMDB_KEY}` } : {};
 const tmdbUrl = (path) => `https://api.themoviedb.org/3${path}${TMDB_IS_V3 ? `${path.includes("?") ? "&" : "?"}api_key=${TMDB_KEY}` : ""}`;
 const tmdb = readCache("tmdb.json");
-const needTmdb = file.shows.filter((r) => { const im = imdbIds[r[ix.id]]; const c = tmdb[r[ix.id]]; return im && (!c || Date.now() - c.at > 7 * DAY); });
+const needTmdb = file.shows.filter((r) => { const im = imdbIds[r[ix.id]]; const c = tmdb[r[ix.id]]; return im && (!c || !c.raw || Date.now() - c.at > 7 * DAY); });
 console.log(`TMDB: ${needTmdb.length} shows to look up`);
 let tmdbOk = true, done = 0;
 await pool(needTmdb, 6, async (r) => {
@@ -130,9 +134,9 @@ await pool(needTmdb, 6, async (r) => {
       const wp = await getJSON(tmdbUrl(`/tv/${tv.id}/watch/providers`), TMDB_HEADERS);
       const us = wp?.results?.US || {};
       const list = [...(us.flatrate || []), ...(us.free || []), ...(us.ads || [])].sort((a, b) => (a.display_priority ?? 99) - (b.display_priority ?? 99));
-      providers = [...new Set(list.map((p) => normalizeProvider(p.provider_name)).filter(Boolean))];
+      providers = list.map((p) => p.provider_name); // raw names; cleaned up when the catalog is written
     }
-    tmdb[id] = { at: Date.now(), tmdbId: tv?.id || null, providers };
+    tmdb[id] = { at: Date.now(), tmdbId: tv?.id || null, raw: providers };
   } catch (e) {
     if (e.status === 401) { tmdbOk = false; console.warn("TMDB key missing or invalid; skipping streaming services"); return; }
     console.warn(`  TMDB ${r[ix.name]}: ${e.message}`);
@@ -173,7 +177,7 @@ const fields = [...F.filter((k) => !NEW.includes(k)), ...NEW];
 const base = F.filter((k) => !NEW.includes(k));
 file.shows = file.shows.map((row) => {
   const id = row[ix.id], im = imdbIds[id] || null, rating = im ? imdb.get(im) : null;
-  return [...base.map((k) => row[ix[k]]), im, rating?.rating ?? 0, rating?.votes ?? 0, rt[id]?.rt ?? null, tmdb[id]?.providers ?? []];
+  return [...base.map((k) => row[ix[k]]), im, rating?.rating ?? 0, rating?.votes ?? 0, rt[id]?.rt ?? null, cleanProviders(tmdb[id]?.raw)];
 });
 file.fields = fields;
 file.enriched = new Date().toISOString().slice(0, 10);
