@@ -759,7 +759,7 @@ function viewShow(id) {
     </div>
 
     ${outsideRatings(s, { long: true }) ? `<div class="xratings">${outsideRatings(s, { long: true })}${s.imdbId ? `<a class="xr-link" href="https://www.imdb.com/title/${esc(s.imdbId)}/" target="_blank" rel="noopener">IMDb page</a>` : ""}</div>` : ""}
-    ${s.network && s.platforms?.length && !s.platforms.includes(s.network) ? `<p class="muted small orig-net">Originally on ${esc(s.network)}</p>` : ""}
+    ${s.platforms?.length && s.network !== undefined ? `<p class="muted small orig-net">Streaming on ${esc(s.platforms.join(", "))}${s.network && !s.platforms.includes(s.network) ? ` · originally on ${esc(s.network)}` : ""} <span class="jw">· data from <a href="https://www.justwatch.com" target="_blank" rel="noopener">JustWatch</a></span></p>` : ""}
     ${s.summary ? `<p class="summary">${esc(s.summary)}</p>` : ""}
 
     ${recommendBox(id)}
@@ -924,7 +924,7 @@ function viewShowGuest(s, n, statusText) {
       <a class="tile tile-cta" href="#/join" data-action="join"><span class="tile-label">Friends</span><span class="tile-num">${icon("users", 30)}</span><span class="small">See theirs</span></a>
     </div>
     ${outsideRatings(s, { long: true }) ? `<div class="xratings">${outsideRatings(s, { long: true })}${s.imdbId ? `<a class="xr-link" href="https://www.imdb.com/title/${esc(s.imdbId)}/" target="_blank" rel="noopener">IMDb page</a>` : ""}</div>` : ""}
-    ${s.network && s.platforms?.length && !s.platforms.includes(s.network) ? `<p class="muted small orig-net">Originally on ${esc(s.network)}</p>` : ""}
+    ${s.platforms?.length && s.network !== undefined ? `<p class="muted small orig-net">Streaming on ${esc(s.platforms.join(", "))}${s.network && !s.platforms.includes(s.network) ? ` · originally on ${esc(s.network)}` : ""} <span class="jw">· data from <a href="https://www.justwatch.com" target="_blank" rel="noopener">JustWatch</a></span></p>` : ""}
     ${s.summary ? `<p class="summary">${esc(s.summary)}</p>` : ""}
     <div class="rec-box share-row"><button class="btn share-btn" data-action="share-show">${icon("share")} Share</button></div>
     <section class="card block join-cta">
@@ -1463,7 +1463,7 @@ function viewMe() {
     <p class="muted small">Permanently deletes your account, profile, ratings, rankings, friends and recommendations. This can't be undone.</p>
     <button class="btn ghost danger" data-action="delete-open">Delete my account</button>
   </section>
-  <p class="muted small center">Show info from <a href="https://www.tvmaze.com" target="_blank" rel="noopener">TVmaze</a>.</p>`;
+  <p class="muted small center credits">Show info from <a href="https://www.tvmaze.com" target="_blank" rel="noopener">TVmaze</a> · ratings from <a href="https://www.imdb.com" target="_blank" rel="noopener">IMDb</a> and Rotten Tomatoes (via MDBList) · streaming data from <a href="https://www.justwatch.com" target="_blank" rel="noopener">JustWatch</a> via <a href="https://www.themoviedb.org" target="_blank" rel="noopener">TMDB</a>.<br />This product uses the TMDB API but is not endorsed or certified by TMDB.</p>`;
 }
 
 // ───────────────────────── render + router ─────────────────────────

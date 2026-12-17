@@ -556,3 +556,5 @@ input:focus, select:focus, textarea:focus { outline: 1px solid var(--gold); }
 .sp-actions { display: flex; gap: 8px; }
 .sp-actions .btn { flex: 1; }
 .fo-tier .icon { vertical-align: -2px; }
+.jw a, .credits a { color: var(--muted); }
+.credits { line-height: 1.6; }

@@ -70,6 +70,18 @@ node tools/build-catalog.mjs
 Raise or lower `MIN_WEIGHT` in `tools/build-catalog.mjs` to include fewer or more shows. Any show can still be found
 with search, and shows people log are added to Discover automatically.
 
+## Ratings and where to watch
+
+`node tools/enrich-catalog.mjs` adds IMDb ratings (IMDb's free ratings file), Rotten Tomatoes scores (via MDBList)
+and US streaming services (JustWatch data via TMDB) to `catalog.json`. It needs `TMDB_TOKEN` (a TMDB "API Read
+Access Token") and `MDBLIST_KEY` (an MDBList API key); results are cached in `tools/cache/`, so re-runs only fetch
+what changed. MDBList's free tier has a daily limit, so a full Rotten Tomatoes pass can take a few runs.
+
+**Licensing:** IMDb's ratings file and TMDB's free API are for non-commercial use, and Rotten Tomatoes data comes
+second-hand via MDBList. Showdown is free with no ads, so that's fine for now. **Before Showdown earns any money**
+(ads, a paid app, subscriptions, in-app purchases), get a commercial agreement with TMDB and review IMDb's and
+MDBList's terms. TMDB and JustWatch must stay credited in the app (Profile page and show pages).
+
 ## Customize
 
 - `STARTER_SHOWS` in `config.js`: platform overrides (e.g. `{ q: "The Bear", platform: "Hulu" }`), applied when the catalog is built, and the shows demo-mode friends rate.
