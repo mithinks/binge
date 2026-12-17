@@ -110,7 +110,11 @@ const imdb = new Map();
 console.log(`IMDb ratings found: ${imdb.size}`);
 
 // 3. US streaming services from TMDB (cached for 7 days)
-const TMDB_HEADERS = process.env.TMDB_TOKEN ? { Authorization: `Bearer ${process.env.TMDB_TOKEN}` } : {};
+// TMDB_TOKEN can be the long "API Read Access Token" (sent as a header) or the short v3 "API Key" (sent as ?api_key=)
+const TMDB_KEY = process.env.TMDB_TOKEN || "";
+const TMDB_IS_V3 = /^[0-9a-f]{32}$/i.test(TMDB_KEY);
+const TMDB_HEADERS = TMDB_KEY && !TMDB_IS_V3 ? { Authorization: `Bearer ${TMDB_KEY}` } : {};
+const tmdbUrl = (path) => `https://api.themoviedb.org/3${path}${TMDB_IS_V3 ? `${path.includes("?") ? "&" : "?"}api_key=${TMDB_KEY}` : ""}`;
 const tmdb = readCache("tmdb.json");
 const needTmdb = file.shows.filter((r) => { const im = imdbIds[r[ix.id]]; const c = tmdb[r[ix.id]]; return im && (!c || Date.now() - c.at > 7 * DAY); });
 console.log(`TMDB: ${needTmdb.length} shows to look up`);
@@ -119,11 +123,11 @@ await pool(needTmdb, 6, async (r) => {
   if (!tmdbOk) return;
   const id = r[ix.id], im = imdbIds[id];
   try {
-    const found = await getJSON(`https://api.themoviedb.org/3/find/${im}?external_source=imdb_id`, TMDB_HEADERS);
+    const found = await getJSON(tmdbUrl(`/find/${im}?external_source=imdb_id`), TMDB_HEADERS);
     const tv = found?.tv_results?.[0];
     let providers = [];
     if (tv) {
-      const wp = await getJSON(`https://api.themoviedb.org/3/tv/${tv.id}/watch/providers`, TMDB_HEADERS);
+      const wp = await getJSON(tmdbUrl(`/tv/${tv.id}/watch/providers`), TMDB_HEADERS);
       const us = wp?.results?.US || {};
       const list = [...(us.flatrate || []), ...(us.free || []), ...(us.ads || [])].sort((a, b) => (a.display_priority ?? 99) - (b.display_priority ?? 99));
       providers = [...new Set(list.map((p) => normalizeProvider(p.provider_name)).filter(Boolean))];
@@ -139,7 +143,8 @@ await pool(needTmdb, 6, async (r) => {
 writeCache("tmdb.json", tmdb);
 
 // 4. Rotten Tomatoes from MDBList (cached for 30 days; stops politely at the daily limit)
-const MDB_HEADERS = process.env.MDBLIST_KEY ? { Authorization: `Bearer ${process.env.MDBLIST_KEY}` } : {};
+// MDBList takes its API key as ?apikey=… (its Authorization header is for login tokens)
+const MDB_QS = process.env.MDBLIST_KEY ? `?apikey=${encodeURIComponent(process.env.MDBLIST_KEY)}` : "";
 const rt = readCache("rt.json");
 const needRt = file.shows.filter((r) => { const im = imdbIds[r[ix.id]]; const c = rt[r[ix.id]]; return im && (!c || Date.now() - c.at > 30 * DAY); }); // catalog is already most-popular-first
 console.log(`Rotten Tomatoes (MDBList): ${needRt.length} shows to look up`);
@@ -148,7 +153,7 @@ for (const r of needRt) {
   if (!rtOk) break;
   const id = r[ix.id];
   try {
-    const d = await getJSON(`https://api.mdblist.com/imdb/show/${imdbIds[id]}`, MDB_HEADERS, { tries: 2 });
+    const d = await getJSON(`https://api.mdblist.com/imdb/show/${imdbIds[id]}${MDB_QS}`, {}, { tries: 2 });
     const ratings = d?.ratings || [];
     const tomato = ratings.find((x) => x.source === "tomatoes");
     rt[id] = { at: Date.now(), rt: tomato?.value ?? null };
