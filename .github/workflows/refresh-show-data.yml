@@ -51,10 +51,17 @@ jobs:
           MDBLIST_KEY: ${{ secrets.MDBLIST_KEY }}
 
       - name: Commit the refreshed catalog
+        # runs even if a step above failed partway, so cached progress (e.g. Rotten Tomatoes scores) isn't lost
+        if: always()
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add catalog.json tools/cache
           if git diff --cached --quiet; then echo "Nothing changed"; exit 0; fi
-          git commit -m "Monthly refresh of show data (catalog, ratings, streaming services)"
-          git push
+          git commit -m "Refresh show data (catalog, ratings, streaming services)"
+          # the repo may have moved on while this ran: rebase onto the latest main, then push (retry a few times)
+          for i in 1 2 3 4; do
+            git pull --rebase --autostash origin main && git push && exit 0
+            echo "Push failed (attempt $i), retrying…"; sleep $((i * 10))
+          done
+          exit 1
