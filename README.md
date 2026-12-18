@@ -77,6 +77,11 @@ and US streaming services (JustWatch data via TMDB) to `catalog.json`. It needs 
 Access Token") and `MDBLIST_KEY` (an MDBList API key); results are cached in `tools/cache/`, so re-runs only fetch
 what changed. MDBList's free tier has a daily limit, so a full Rotten Tomatoes pass can take a few runs.
 
+**Automatic monthly refresh:** `.github/workflows/refresh-show-data.yml` rebuilds the show list and refreshes
+ratings and streaming services on the 1st of every month, then commits `catalog.json` (Vercel redeploys on its own).
+It needs two repository secrets, `TMDB_TOKEN` and `MDBLIST_KEY` (GitHub → Settings → Secrets and variables →
+Actions). Run it by hand any time from GitHub → Actions → "Refresh show data" → Run workflow.
+
 **Licensing:** IMDb's ratings file and TMDB's free API are for non-commercial use, and Rotten Tomatoes data comes
 second-hand via MDBList. Showdown is free with no ads, so that's fine for now. **Before Showdown earns any money**
 (ads, a paid app, subscriptions, in-app purchases), get a commercial agreement with TMDB and review IMDb's and
