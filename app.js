@@ -760,7 +760,7 @@ function viewShow(id) {
 
     ${outsideRatings(s, { long: true }) ? `<div class="xratings">${outsideRatings(s, { long: true })}${s.imdbId ? `<a class="xr-link" href="https://www.imdb.com/title/${esc(s.imdbId)}/" target="_blank" rel="noopener">IMDb page</a>` : ""}</div>` : ""}
     ${s.platforms?.length && s.network !== undefined ? `<p class="muted small orig-net">Streaming on ${esc(s.platforms.join(", "))}${s.network && !s.platforms.includes(s.network) ? ` · originally on ${esc(s.network)}` : ""} <span class="jw">· data from <a href="https://www.justwatch.com" target="_blank" rel="noopener">JustWatch</a></span></p>` : ""}
-    ${s.summary ? `<p class="summary">${esc(s.summary)}</p>` : ""}
+    ${summaryBlock(s)}
 
     ${recommendBox(id)}
 
@@ -925,7 +925,7 @@ function viewShowGuest(s, n, statusText) {
     </div>
     ${outsideRatings(s, { long: true }) ? `<div class="xratings">${outsideRatings(s, { long: true })}${s.imdbId ? `<a class="xr-link" href="https://www.imdb.com/title/${esc(s.imdbId)}/" target="_blank" rel="noopener">IMDb page</a>` : ""}</div>` : ""}
     ${s.platforms?.length && s.network !== undefined ? `<p class="muted small orig-net">Streaming on ${esc(s.platforms.join(", "))}${s.network && !s.platforms.includes(s.network) ? ` · originally on ${esc(s.network)}` : ""} <span class="jw">· data from <a href="https://www.justwatch.com" target="_blank" rel="noopener">JustWatch</a></span></p>` : ""}
-    ${s.summary ? `<p class="summary">${esc(s.summary)}</p>` : ""}
+    ${summaryBlock(s)}
     <div class="rec-box share-row"><button class="btn share-btn" data-action="share-show">${icon("share")} Share</button></div>
     <section class="card block join-cta">
       <h2 class="h2">Rate ${esc(s.name)} season by season</h2>
@@ -934,6 +934,17 @@ function viewShowGuest(s, n, statusText) {
       <p class="muted small center">Already have an account? <a href="#/join" data-action="join" data-tab="in">Sign in</a></p>
     </section>
   </article>`;
+}
+
+// Show description: two lines with "More" to open the rest (short ones show in full)
+function summaryBlock(s) {
+  if (!s.summary) return "";
+  const long = s.summary.length > 140;
+  const open = S.summaryOpen === s.id;
+  return `<div class="summary-wrap">
+    <p class="summary ${long && !open ? "clamped" : ""}" id="summary-${esc(s.id)}">${esc(s.summary)}</p>
+    ${long ? `<button type="button" class="linkish summary-toggle" data-action="summary-toggle" aria-expanded="${open}" aria-controls="summary-${esc(s.id)}">${open ? "Less" : "More"}</button>` : ""}
+  </div>`;
 }
 
 function recBanner(showId) {
@@ -1624,6 +1635,7 @@ document.addEventListener("click", async (e) => {
       }
       case "surprise-close": S.surprise = null; render(); break;
       case "surprise-open": S.surprise = null; break; // the link itself opens the show
+      case "summary-toggle": S.summaryOpen = S.summaryOpen === id ? null : id; render(); break;
       case "season-toggle": {
         const k = `${id}:${el.dataset.season}`;
         if (S.openSeasons.has(k)) S.openSeasons.delete(k); else S.openSeasons.add(k);

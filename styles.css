@@ -558,3 +558,9 @@ input:focus, select:focus, textarea:focus { outline: 1px solid var(--gold); }
 .fo-tier .icon { vertical-align: -2px; }
 .jw a, .credits a { color: var(--muted); }
 .credits { line-height: 1.6; }
+
+/* ── collapsible show description ── */
+.summary-wrap { margin: 14px 0 4px; }
+.summary-wrap .summary { margin: 0; }
+.summary.clamped { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.summary-toggle { font-size: 13px; margin-top: 4px; text-decoration: none; }
