@@ -167,7 +167,7 @@ function blendedScore(s) {
 // "IMDb 8.4 · Rotten Tomatoes 96%" line for a show
 function outsideRatings(s, { long = false } = {}) {
   const bits = [];
-  if (s.imdb) bits.push(`<span class="xr"><b>IMDb</b> ${s.imdb.toFixed(1)}${long && s.imdbVotes ? ` <small>(${s.imdbVotes >= 1000 ? Math.round(s.imdbVotes / 1000) + "K" : s.imdbVotes})</small>` : ""}</span>`);
+  if (s.imdb) bits.push(`<span class="xr"><b>IMDb</b> ${s.imdb.toFixed(1)}${long && s.imdbVotes ? ` <small>(${s.imdbVotes >= 1e6 ? (s.imdbVotes / 1e6).toFixed(1) + "M" : s.imdbVotes >= 1000 ? Math.round(s.imdbVotes / 1000) + "K" : s.imdbVotes} votes)</small>` : ""}</span>`);
   if (s.rt != null) bits.push(`<span class="xr"><b>Rotten Tomatoes</b> ${s.rt}%</span>`);
   if (!bits.length && s.rating && long) bits.push(`<span class="xr"><b>TVmaze</b> ${s.rating.toFixed(1)}</span>`);
   return bits.join("");
@@ -326,8 +326,13 @@ async function loadCatalog() {
   let catalog = [];
   try {
     catalog = await loadCatalogFile();
-    // don't overwrite fuller info we may already have (e.g. a show opened from a link)
+    // New shows come in whole. For shows already loaded in full (logged, recommended, opened from a
+    // link), keep their details but still add the catalog-only data: ratings and streaming services.
     addShows(catalog.filter((s) => !S.shows.has(s.id)));
+    addShows(catalog.filter((s) => S.shows.has(s.id)).map((c) => ({
+      id: c.id, imdb: c.imdb, imdbVotes: c.imdbVotes, imdbId: c.imdbId, rt: c.rt, weight: c.weight, network: c.network,
+      ...(c.platforms?.length ? { platforms: c.platforms } : {}),
+    })));
     catalog.forEach((s) => S.catalogIds.add(s.id));
   } catch (e) { console.warn("catalog.json unavailable, using starter shows", e); }
   render();
@@ -747,22 +752,8 @@ function viewShow(id) {
   return `
   <article class="show">
     ${showHead(s, statusText)}
-    ${correctionLine(s)}
-    ${correctionForm(s)}
-
     ${recBanner(id)}
-
-    <div class="score-tiles">
-      <div class="tile"><span class="tile-label">You</span><span class="tile-num">${fmt(myScore)}</span>${stars(myScore, { size: "sm" })}</div>
-      <div class="tile"><span class="tile-label">Friends</span><span class="tile-num">${fmt(n.friendAvg)}</span>${stars(n.friendAvg, { size: "sm" })}</div>
-      ${everyoneTile(n)}
-    </div>
-
-    ${outsideRatings(s, { long: true }) ? `<div class="xratings">${outsideRatings(s, { long: true })}${s.imdbId ? `<a class="xr-link" href="https://www.imdb.com/title/${esc(s.imdbId)}/" target="_blank" rel="noopener">IMDb page</a>` : ""}</div>` : ""}
-    ${s.platforms?.length && s.network !== undefined ? `<p class="muted small orig-net">Streaming on ${esc(s.platforms.join(", "))}${s.network && !s.platforms.includes(s.network) ? ` · originally on ${esc(s.network)}` : ""} <span class="jw">· data from <a href="https://www.justwatch.com" target="_blank" rel="noopener">JustWatch</a></span></p>` : ""}
-    ${summaryBlock(s)}
-
-    ${recommendBox(id)}
+    ${scoreStrip(s, n, myScore)}
 
     <section class="card block log" id="logEditor">
       <h2 class="h2">${mine ? "Your log" : "Log this show"}</h2>
@@ -775,7 +766,7 @@ function viewShow(id) {
         ${stars(d.rating, { key: "overall", size: "lg", label: "Overall rating" })}
         <span class="rate-val">${d.rating ? fmt(d.rating) : `<span class="muted small">${scoreOf({ seasons: d.seasons }) != null ? "avg " + fmt(scoreOf({ seasons: d.seasons })) : "tap to rate"}</span>`}</span>
       </div>
-      <p class="muted small">Leave overall empty to use the average of your season ratings. Tap a star's left half for ½.</p>
+      <p class="muted small log-hint">Or just rate seasons: overall becomes their average. Tap a star's left half for ½.</p>
       <div class="seasons">
         ${s.seasons.map((se) => { const fa = seasonFriendAvg(se.n); const open = S.openSeasons.has(`${id}:${se.n}`);
           const epRated = Object.keys(d.episodes || {}).filter((k) => k.startsWith(se.n + ".")).length;
@@ -798,6 +789,10 @@ function viewShow(id) {
         ${mine ? `<button class="btn ghost danger" data-action="delete-log">Remove</button>` : ""}
       </div>
     </section>
+
+    ${recommendBox(id)}
+    ${aboutBlock(s)}
+
 
     <section class="block">
       <h2 class="h2">Friends who've seen it</h2>
@@ -917,15 +912,7 @@ function showHead(s, statusText) {
 function viewShowGuest(s, n, statusText) {
   return `<article class="show">
     ${showHead(s, statusText)}
-    ${correctionLine(s)}
-    <div class="score-tiles">
-      ${everyoneTile(n)}
-      <a class="tile tile-cta" href="#/join" data-action="join"><span class="tile-label">You</span><span class="tile-num">${icon("plus", 30)}</span><span class="small">Rate it</span></a>
-      <a class="tile tile-cta" href="#/join" data-action="join"><span class="tile-label">Friends</span><span class="tile-num">${icon("users", 30)}</span><span class="small">See theirs</span></a>
-    </div>
-    ${outsideRatings(s, { long: true }) ? `<div class="xratings">${outsideRatings(s, { long: true })}${s.imdbId ? `<a class="xr-link" href="https://www.imdb.com/title/${esc(s.imdbId)}/" target="_blank" rel="noopener">IMDb page</a>` : ""}</div>` : ""}
-    ${s.platforms?.length && s.network !== undefined ? `<p class="muted small orig-net">Streaming on ${esc(s.platforms.join(", "))}${s.network && !s.platforms.includes(s.network) ? ` · originally on ${esc(s.network)}` : ""} <span class="jw">· data from <a href="https://www.justwatch.com" target="_blank" rel="noopener">JustWatch</a></span></p>` : ""}
-    ${summaryBlock(s)}
+    ${scoreStrip(s, n, null, { guest: true })}
     <div class="rec-box share-row"><button class="btn share-btn" data-action="share-show">${icon("share")} Share</button></div>
     <section class="card block join-cta">
       <h2 class="h2">Rate ${esc(s.name)} season by season</h2>
@@ -933,27 +920,47 @@ function viewShowGuest(s, n, statusText) {
       <a class="btn primary big" href="#/join" data-action="join">Sign up free</a>
       <p class="muted small center">Already have an account? <a href="#/join" data-action="join" data-tab="in">Sign in</a></p>
     </section>
+    ${aboutBlock(s)}
   </article>`;
 }
 
-// Show description: two lines with "More" to open the rest (short ones show in full)
-function summaryBlock(s) {
-  if (!s.summary) return "";
-  const long = s.summary.length > 140;
-  const open = S.summaryOpen === s.id;
-  return `<div class="summary-wrap">
-    <p class="summary ${long && !open ? "clamped" : ""}" id="summary-${esc(s.id)}">${esc(s.summary)}</p>
-    ${long ? `<button type="button" class="linkish summary-toggle" data-action="summary-toggle" aria-expanded="${open}" aria-controls="summary-${esc(s.id)}">${open ? "Less" : "More"}</button>` : ""}
-  </div>`;
+// One slim row of scores: You · Friends · Everyone · IMDb (or Rotten Tomatoes / TVmaze)
+function scoreStrip(s, n, myScore, { guest = false } = {}) {
+  const cell = (label, value, extra = "") => `<div class="sc-cell"${extra}><span class="tile-label">${label}</span><span class="sc-num">${value}</span></div>`;
+  const you = guest ? `<a class="sc-cell sc-cta" href="#/join" data-action="join"><span class="tile-label">You</span><span class="sc-num">${icon("plus", 20)}</span></a>`
+    : cell("You", fmt(myScore));
+  const friends = guest ? `<a class="sc-cell sc-cta" href="#/join" data-action="join"><span class="tile-label">Friends</span><span class="sc-num">${icon("users", 20)}</span></a>`
+    : cell("Friends", fmt(n.friendAvg));
+  const everyone = cell("Everyone", n.all ? fmt(n.all.avg) : "–", n.all ? "" : ` title="Not enough ratings yet"`);
+  const outside = s.imdb ? cell("IMDb", s.imdb.toFixed(1), ` title="IMDb${s.imdbVotes ? `, ${s.imdbVotes.toLocaleString()} votes` : ""}"`)
+    : s.rt != null ? cell("Tomatometer", `${s.rt}%`) : s.rating ? cell("TVmaze", s.rating.toFixed(1)) : "";
+  return `<div class="score-strip">${you}${friends}${everyone}${outside}</div>`;
+}
+
+// "About this show": description, ratings, where to watch and corrections, closed until tapped
+function aboutBlock(s) {
+  const open = S.summaryOpen === s.id || S.editDraft?.showId === s.id;
+  const xr = outsideRatings(s, { long: true });
+  return `<section class="about">
+    <button type="button" class="about-toggle ${open ? "open" : ""}" data-action="summary-toggle" aria-expanded="${open}" aria-controls="about-${esc(s.id)}">
+      <span>About this show</span>${icon("chevron", 16)}</button>
+    ${open ? `<div class="about-body" id="about-${esc(s.id)}">
+      ${s.summary ? `<p class="summary">${esc(s.summary)}</p>` : ""}
+      ${xr ? `<div class="xratings">${xr}${s.imdbId ? `<a class="xr-link" href="https://www.imdb.com/title/${esc(s.imdbId)}/" target="_blank" rel="noopener">IMDb page</a>` : ""}</div>` : ""}
+      ${s.platforms?.length && s.network !== undefined ? `<p class="muted small orig-net">Streaming on ${esc(s.platforms.join(", "))}${s.network && !s.platforms.includes(s.network) ? ` · originally on ${esc(s.network)}` : ""} <span class="jw">· data from <a href="https://www.justwatch.com" target="_blank" rel="noopener">JustWatch</a></span></p>` : ""}
+      ${correctionLine(s)}
+      ${correctionForm(s)}
+    </div>` : ""}
+  </section>`;
 }
 
 function recBanner(showId) {
   const recs = S.recs.filter((r) => r.to === S.me.id && r.showId === showId);
   if (!recs.length) return "";
-  return `<div class="rec-banner">
+  // compact: one line per friend, message trimmed to a single line
+  return `<div class="rec-banner compact">
     ${recs.map((r) => `<div class="rec-line">${avatar(S.people.get(r.from), "xs")}
-      <div class="grow"><b>${esc(personName(r.from))}</b> recommended this to you <span class="muted small">· ${ago(r.createdAt)}</span>
-      ${r.message ? `<div class="feed-note">“${esc(r.message)}”</div>` : ""}</div></div>`).join("")}
+      <div class="grow rec-one"><b>${esc(personName(r.from))}</b> recommended this${r.message ? ` <span class="muted">· “${esc(r.message)}”</span>` : ""}</div></div>`).join("")}
   </div>`;
 }
 
