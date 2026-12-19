@@ -33,7 +33,10 @@ async function getJSON(url, headers = {}, { tries = 5 } = {}) {
     let res;
     try { res = await fetch(url, { headers }); } catch (e) { if (i === tries - 1) throw e; await sleep(1500 * (i + 1)); continue; }
     if (res.status === 404) return null;
-    if (res.status === 429) { await sleep(3000 * (i + 1)); continue; }
+    if (res.status === 429) {
+      if (i === tries - 1) { const err = new Error(`429 too many requests: ${url}`); err.status = 429; err.body = await res.text().catch(() => ""); throw err; }
+      await sleep(3000 * (i + 1)); continue;
+    }
     if (!res.ok) { const t = await res.text(); const err = new Error(`${res.status} ${url}: ${t.slice(0, 200)}`); err.status = res.status; throw err; }
     return res.json();
   }
@@ -152,23 +155,30 @@ const MDB_QS = process.env.MDBLIST_KEY ? `?apikey=${encodeURIComponent(process.e
 const rt = readCache("rt.json");
 const needRt = file.shows.filter((r) => { const im = imdbIds[r[ix.id]]; const c = rt[r[ix.id]]; return im && (!c || Date.now() - c.at > 30 * DAY); }); // catalog is already most-popular-first
 console.log(`Rotten Tomatoes (MDBList): ${needRt.length} shows to look up`);
-let rtOk = true; done = 0;
+const RT_MAX_MINUTES = Number(process.env.RT_MAX_MINUTES || 30); // a run never spends longer than this here
+const rtStart = Date.now();
+let rtOk = true, failsInARow = 0, found = 0; done = 0;
 for (const r of needRt) {
   if (!rtOk) break;
+  if (Date.now() - rtStart > RT_MAX_MINUTES * 60e3) { console.log(`MDBList: ${RT_MAX_MINUTES}-minute budget used; the next run continues from here.`); break; }
   const id = r[ix.id];
   try {
     const d = await getJSON(`https://api.mdblist.com/imdb/show/${imdbIds[id]}${MDB_QS}`, {}, { tries: 2 });
     const ratings = d?.ratings || [];
     const tomato = ratings.find((x) => x.source === "tomatoes");
     rt[id] = { at: Date.now(), rt: tomato?.value ?? null };
+    failsInARow = 0;
+    if (tomato?.value != null) found++;
   } catch (e) {
     if (e.status === 401 || e.status === 403) { rtOk = false; console.warn(`MDBList stopped (${e.status}): key missing/invalid or daily limit reached. Run again later to continue.`); break; }
-    if (e.status === 429) { rtOk = false; console.warn("MDBList daily limit reached. Run again tomorrow to continue."); break; }
-    console.warn(`  MDBList ${r[ix.name]}: ${e.message}`);
+    if (e.status === 429) { rtOk = false; console.warn(`MDBList says too many requests (its limit is reached${e.body ? `: ${e.body.slice(0, 160)}` : ""}). Stopping here; the next run continues.`); break; }
+    console.warn(`  MDBList ${r[ix.name]}: ${e.message.replace(/apikey=[^&\s]+/, "apikey=***")}`);
+    if (++failsInARow >= 5) { rtOk = false; console.warn("MDBList: 5 failures in a row, stopping for this run."); break; }
   }
-  if (++done % 100 === 0) { console.log(`  MDBList ${done}/${needRt.length}`); writeCache("rt.json", rt); }
-  await sleep(250);
+  if (++done % 100 === 0) { console.log(`  MDBList ${done}/${needRt.length} (${found} with a Rotten Tomatoes score)`); writeCache("rt.json", rt); }
+  await sleep(1100); // about one request a second, to stay under MDBList's rate limit
 }
+console.log(`MDBList: looked up ${done} shows this run, ${found} with a Rotten Tomatoes score.`);
 writeCache("rt.json", rt);
 
 // 5. write the catalog with the new fields
